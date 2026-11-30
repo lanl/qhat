@@ -84,6 +84,22 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
     to a fresh qDRIFT circuit for a longer time. Combining this encoding with phase estimation's
     `U^(2^i)` fast-forwarding has not been analyzed and is not supported.
   - Fully tested; see `common/tests/test_qdrift.py`
+- **`rte.py`**: randomized Taylor expansion (RTE; Wan, Berta, Campbell 2022, and Gu et al., arXiv:2503.05647 App. A),
+  the unbiased counterpart of qDRIFT. Each sub-step is sampled from an exact linear combination of unitaries: usually
+  one Pauli rotation (the qDRIFT step, with angle `arctan(tau)`), rarely extra Pauli operators (Clifford) and a rotation
+  by `arctan(tau/(n+1))`.
+  - `RTE`: a Bloq holding one sampled circuit (fixed by `seed`), same interface style as `QDrift`. A single RTE circuit
+    is **not** an approximation of the evolution: the *weighted* circuit `RTE.estimator_weight * U` has expectation
+    exactly `exp(-iHt/hbar)`. The weight `B1**num_samples` is exposed but is not part of the (unitary) circuit.
+  - `rte_tables()`: even orders, their sampling probabilities and `B1`; `rte_num_samples()`: sub-step count from the
+    bound `B1 <= exp(tau^2)` for a target estimator weight; `RTE.from_weight_budget()`
+  - `_t_complexity_()` counts the rotations of the held realization only (the extra Paulis are Clifford)
+  - Fully tested, including the LCU identity by exhaustive enumeration and unbiasedness by Monte Carlo over seeds; see
+    `common/tests/test_rte.py`
+- **`rpe.py`**: robust phase estimation with single-ancilla Hadamard tests (Kimmel, Low, Yoder 2015; arXiv:2503.05647
+  App. B), numpy only: `rpe` (Algorithm 1), `signal` (exact / qDRIFT / RTE circuit-averaged signals), `hadamard_phase`,
+  `shots`, `run_rpe` (K independent runs with cost bookkeeping). Does not use Bloqs: it works on simulated measurement
+  outcomes. Fully tested; see `common/tests/test_rpe.py`
 
 ## Hamiltonian Representations
 
@@ -143,9 +159,11 @@ pytest common/tests/test_pauli_string_evolution.py -v                # 53 tests
 pytest common/tests/test_commuting_pauli_string_evolution.py -v      # 47 tests
 pytest common/tests/test_trotter_flattened.py -v                     # 57 tests
 pytest common/tests/test_qdrift.py -v                                # 28 tests
+pytest common/tests/test_rte.py -v                                   # 37 tests
+pytest common/tests/test_rpe.py -v                                   # 33 tests
 ```
 
-**Total: 185 comprehensive tests**
+**Total: 255 comprehensive tests**
 
 ## Module Status Summary
 
@@ -155,6 +173,8 @@ pytest common/tests/test_qdrift.py -v                                # 28 tests
 | `commuting_pauli_string_evolution.py` | ✅ 47 tests | Recommended |
 | `trotter_flattened.py` | ✅ 57 tests | Recommended |
 | `qdrift.py` | ✅ 28 tests | Recommended |
+| `rte.py` | ✅ 37 tests | Recommended |
+| `rpe.py` | ✅ 33 tests | Recommended |
 | `trotter_original.py` | ⚠️ Minimal | Deprecated |
 | `dense_pauli_exp.py` | ⚠️ Minimal | Used by legacy code |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |
