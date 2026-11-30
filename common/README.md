@@ -100,6 +100,17 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   App. B), numpy only: `rpe` (Algorithm 1), `signal` (exact / qDRIFT / RTE circuit-averaged signals), `hadamard_phase`,
   `shots`, `run_rpe` (K independent runs with cost bookkeeping). Does not use Bloqs: it works on simulated measurement
   outcomes. Fully tested; see `common/tests/test_rpe.py`
+- **`partial_randomization.py`**: partial randomization (arXiv:2503.05647, Eqs. 32-39): the L_D largest-|coefficient| terms
+  are evolved deterministically (order 1 or 2) and the remaining terms are lumped into one randomized block per cycle,
+  sampled with qDRIFT or with RTE. `L_D = 0` is pure qDRIFT / RTE; `L_D = L` (or `s = 0`) drops the tail and is pure
+  Trotter. Notation: `r` = cycles (`num_cycles`), `s` = samples per cycle (`num_samples`).
+  - `PartiallyRandomized`: a Bloq holding one sampled circuit (fixed by `seed`). With the RTE backend the weighted
+    circuit `estimator_weight * U` has the exact expectation (no randomization bias); with qDRIFT the expectation is biased.
+  - `pr_mean_unitary()` / `pr_estimator_stats()`: closed-form expectation, bias and variance of the M-shot linear
+    (Hadamard-test) estimator, `error^2 = bias^2 + var / M`. Dense matrices: small systems and validation only.
+  - `_t_complexity_()` counts the rotations of the held realization (`2 L_D + s` per cycle for order 2)
+  - Fully tested, including the circuit against an independent dense construction and the closed-form mean against
+    Monte Carlo over seeds; see `common/tests/test_partial_randomization.py`
 
 ## Hamiltonian Representations
 
@@ -161,9 +172,10 @@ pytest common/tests/test_trotter_flattened.py -v                     # 57 tests
 pytest common/tests/test_qdrift.py -v                                # 28 tests
 pytest common/tests/test_rte.py -v                                   # 37 tests
 pytest common/tests/test_rpe.py -v                                   # 33 tests
+pytest common/tests/test_partial_randomization.py -v                 # 40 tests
 ```
 
-**Total: 255 comprehensive tests**
+**Total: 295 comprehensive tests**
 
 ## Module Status Summary
 
@@ -175,6 +187,7 @@ pytest common/tests/test_rpe.py -v                                   # 33 tests
 | `qdrift.py` | ✅ 28 tests | Recommended |
 | `rte.py` | ✅ 37 tests | Recommended |
 | `rpe.py` | ✅ 33 tests | Recommended |
+| `partial_randomization.py` | ✅ 40 tests | Recommended |
 | `trotter_original.py` | ⚠️ Minimal | Deprecated |
 | `dense_pauli_exp.py` | ⚠️ Minimal | Used by legacy code |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |

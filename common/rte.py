@@ -85,6 +85,36 @@ def rte_num_samples(lam: float, time: float, max_weight: float = 2.0) -> int:
     return max(1, ceil((lam * time) ** 2 / log(max_weight)))
 
 
+def sample_rte_steps(rng, ns, bn, probs, n_steps: int):
+    """Sample `n_steps` independent RTE sub-steps: per step (order n, rotation term l, extra Pauli terms (l_1..l_n)).
+
+    Args:
+        rng: numpy Generator.
+        ns, bn: orders and their probabilities from `rte_tables`.
+        probs: term probabilities p_j.
+    """
+    orders = ns[rng.choice(len(ns), size=n_steps, p=bn)]
+    rotations = rng.choice(len(probs), size=n_steps, p=probs)
+    steps = []
+    for n, l in zip(orders, rotations):
+        extras = tuple(int(i) for i in rng.choice(len(probs), size=int(n), p=probs)) if n > 0 else ()
+        steps.append((int(n), int(l), extras))
+    return tuple(steps)
+
+
+def add_rte_step(bb: BloqBuilder, register, pauli_terms, tau: float, hbar: float, n: int, l: int, extras):
+    """Append one RTE sub-step to `register`: P~_{l_1}, ..., P~_{l_n} (angle-pi/2 evolutions), then exp(-i phi_n P~_l).
+
+    exp(-i sign (pi/2) P) = -i sign P and n is even, so the (-i)^n supplies the sign (-1)^(n/2) of U_m.
+    """
+    sign = lambda idx: 1.0 if pauli_terms[idx][1] >= 0.0 else -1.0
+    for i in extras:
+        register = bb.add(PauliStringEvolution(pauli_string=pauli_terms[i][0], coefficient=sign(i),
+                                               time=hbar * pi / 2, hbar=hbar), q=register)
+    return bb.add(PauliStringEvolution(pauli_string=pauli_terms[l][0], coefficient=sign(l),
+                                       time=hbar * atan(tau / (n + 1)), hbar=hbar), q=register)
+
+
 @attrs.frozen
 class RTE(Bloq):
     """One sampled circuit of randomized Taylor expansion time evolution.
@@ -173,28 +203,14 @@ class RTE(Bloq):
     def sampled_steps(self) -> Tuple[Tuple[int, int, Tuple[int, ...]], ...]:
         """The one random draw for this instance: per sub-step (order n, rotation term l, (l_1..l_n))."""
         ns, bn, _ = self._tables
-        rng = np.random.default_rng(self.seed)
-        orders = ns[rng.choice(len(ns), size=self.num_samples, p=bn)]
-        rotations = rng.choice(len(self.pauli_terms), size=self.num_samples, p=self.probabilities)
-        steps = []
-        for n, l in zip(orders, rotations):
-            extras = tuple(int(i) for i in rng.choice(len(self.pauli_terms), size=int(n), p=self.probabilities)) \
-                if n > 0 else ()
-            steps.append((int(n), int(l), extras))
-        return tuple(steps)
+        return sample_rte_steps(np.random.default_rng(self.seed), ns, bn, self.probabilities, self.num_samples)
 
     def build_composite_bloq(self, bb: BloqBuilder, **soqs: SoquetT) -> dict[str, SoquetT]:
         """Per sub-step: P~_{l_1}, ..., P~_{l_n} (as angle-pi/2 evolutions), then exp(-i phi_n P~_l)."""
         assert len(soqs) == 1, f"Expected 1 register, got {len(soqs)}"
         reg_name, register = list(soqs.items())[0]
-        sign = lambda idx: 1.0 if self.pauli_terms[idx][1] >= 0.0 else -1.0
         for n, l, extras in self.sampled_steps:
-            for i in extras:             # exp(-i sign (pi/2) P) = -i sign P; n even, so the (-i)^n supplies (-1)^(n/2)
-                register = bb.add(PauliStringEvolution(pauli_string=self.pauli_terms[i][0], coefficient=sign(i),
-                                                       time=self.hbar * pi / 2, hbar=self.hbar), q=register)
-            register = bb.add(PauliStringEvolution(pauli_string=self.pauli_terms[l][0], coefficient=sign(l),
-                                                   time=self.hbar * atan(self.tau / (n + 1)), hbar=self.hbar),
-                              q=register)
+            register = add_rte_step(bb, register, self.pauli_terms, self.tau, self.hbar, n, l, extras)
         return {reg_name: register}
 
     def _t_complexity_(self) -> TComplexity:
