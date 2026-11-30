@@ -193,6 +193,11 @@ class UnitaryConfiguration(ConfigurationBase):
         self._only_once()
         self.method = "double factorization"
         self.energy_error = kwargs["energy_error"]
+    def encode_qdrift(self, **kwargs):
+        self._only_once()
+        self.method = "qdrift"
+        self.energy_error = kwargs["energy_error"]
+        self.seed = kwargs.get("seed", None)
     def _generate_TOML_table(self):
         table = tomlkit.table()
         table["method"] = self.method
@@ -205,6 +210,7 @@ class UnitaryConfiguration(ConfigurationBase):
         self.save_if_present(table, "trotter_order")
         self.save_if_present(table, "trotter_steps")
         self.save_if_present(table, "phase_scale_factor")
+        self.save_if_present(table, "seed")
         self.save_if_present(table, "tensor_contraction_method")
         self.save_if_present(table, "multi_control_method")
         self.save_if_present(table, "controlled_rotation_method")

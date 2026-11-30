@@ -66,6 +66,25 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   `trotter_flattened` instead (same positional arguments; pass `combine_terms=False` to reproduce
   the original gate counts).
 
+## Randomized Product Formulas (qDRIFT)
+
+- **`qdrift.py`**: qDRIFT (Campbell 2019) randomized product-formula time evolution. Rather than
+  applying every Hamiltonian term in a fixed sequence, samples one term at a time with probability
+  proportional to its coefficient magnitude, and applies a fixed-angle rotation by that term.
+  - `qdrift_lambda_and_probabilities()` / `qdrift_num_samples()`: standalone preprocessing and
+    large-N sample-count estimation helpers (`N ≈ ceil(2·λ²·t²/ε)`)
+  - `QDrift.from_error_budget()`: builds a sized instance directly from a target error budget,
+    analogous to `Trotterization.from_method()`
+  - The sampled circuit is fixed once at construction (given a `seed`) and cached, so repeated
+    calls to `tensor_contract()` / `t_complexity()` on one instance are self-consistent
+  - `_t_complexity_()` reports the cost of the one sampled realization held by the instance, not
+    the expected cost averaged over the random distribution of qDRIFT circuits
+  - Unlike `Trotterization`, does **not** implement `__pow__`: qDRIFT's error guarantee is about
+    the average channel over *fresh* samples, so repeating one fixed realization is not equivalent
+    to a fresh qDRIFT circuit for a longer time. Combining this encoding with phase estimation's
+    `U^(2^i)` fast-forwarding has not been analyzed and is not supported.
+  - Fully tested; see `common/tests/test_qdrift.py`
+
 ## Hamiltonian Representations
 
 - **`MixedFermionBosonOperator.py`**: Represents Hamiltonians with both fermionic and bosonic
@@ -123,9 +142,10 @@ pytest common/tests/ -v
 pytest common/tests/test_pauli_string_evolution.py -v                # 53 tests
 pytest common/tests/test_commuting_pauli_string_evolution.py -v      # 47 tests
 pytest common/tests/test_trotter_flattened.py -v                     # 57 tests
+pytest common/tests/test_qdrift.py -v                                # 28 tests
 ```
 
-**Total: 157 comprehensive tests**
+**Total: 185 comprehensive tests**
 
 ## Module Status Summary
 
@@ -134,6 +154,7 @@ pytest common/tests/test_trotter_flattened.py -v                     # 57 tests
 | `pauli_string_evolution.py` | ✅ 53 tests | Recommended |
 | `commuting_pauli_string_evolution.py` | ✅ 47 tests | Recommended |
 | `trotter_flattened.py` | ✅ 57 tests | Recommended |
+| `qdrift.py` | ✅ 28 tests | Recommended |
 | `trotter_original.py` | ⚠️ Minimal | Deprecated |
 | `dense_pauli_exp.py` | ⚠️ Minimal | Used by legacy code |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |

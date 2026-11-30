@@ -255,6 +255,21 @@ supports
   arguments:
   - `energy_error`: The maximum error allowed from the double-factorization process.  If not
     provided, the script will generate an error.
+- qDRIFT: The function **`unitary.encode_qdrift()`** uses the qDRIFT randomized product formula
+  (Campbell 2019) to encode the Hamiltonian into a time-evolution unitary.  Instead of a fixed
+  sequence of every term (as in Trotterization), it samples one term at a time with probability
+  proportional to its coefficient magnitude, using the standard large-N sample-count estimate
+  `N ≈ ceil(2·λ²·t²/ε)`, `λ = Σ|h_i|`.  It takes the following arguments:
+  - `energy_error`: The maximum error allowed from the qDRIFT process.  Required; used the same
+    way (and converted to a fractional error the same way) as for `encode_ramped_trotter`.
+  - `seed`: (Optional) Seed for the random term sampling. Providing a seed makes the resulting
+    circuit reproducible; omitting it (or passing `None`) draws fresh entropy each run.
+  - Unlike Trotterization, there is no `timestep` override and no term reordering: qDRIFT samples
+    with replacement, so neither the block time selection nor the input term order affects the
+    resulting circuit's error properties.
+  - **Caution**: qDRIFT does not implement the fast-forwarding `U^(2^i)` behavior Trotterization
+    provides, so combining it with `algorithm.method` values that rely on repeated powers of the
+    unitary (the QPE variants) has not been analyzed. Use `algorithm.method = "time evolution"`.
 
 Calling more than one of these functions will generate an error.
 
