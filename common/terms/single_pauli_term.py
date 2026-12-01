@@ -68,6 +68,7 @@ class SinglePauliTerm(BaseTerm):
         return SinglePauliTerm('Z' + self.dense_string(), -self.coefficient)
 
     def to_pauli_strings(self) -> dict[PauliString, float]:
+        # Always Hermitian (see generate_evolution_operator), so no need to re-verify hermiticity.
         return {self.pauli_string : self.coefficient}
 
     def dense_string(self) -> str:
