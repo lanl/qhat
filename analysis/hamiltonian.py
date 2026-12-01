@@ -378,6 +378,7 @@ def load_hdf5(config_hamiltonian: HamiltonianConfiguration):
     filename = config_hamiltonian.filename
     integral = config_hamiltonian.integral_convention
     logger.info(f"Loading second-quantization Hamiltonian from HDF5 file \"{filename}\".")
+    logger.info(f"Using integral_convention field '{integral}'")
     data = h5py.File(filename)
     f0 = 0      # Currently don't support constant terms in HDF5
     dset1 = _get_any_of(data, ["one_body_integrals", "1e"])
