@@ -52,6 +52,8 @@ class SinglePauliTerm(BaseTerm):
         controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD,
         omit_control_phase: bool = False,
     ):
+        # Single Pauli string terms with real coefficients (which is what this type models) are
+        # always Hermitian, so no need to re-verify hermiticity.
         return PauliStringEvolution(
             self.dense_string(), self.coefficient, t, hbar,
             is_adjoint=is_adjoint,

@@ -55,6 +55,10 @@ class BaseTerm(ABC):
         The bloq has a `q` register of `num_qubits()` qubits and, if `ctrl_values` is not empty, a
         `ctrl` register (see `common/controls.py`). `Trotterization` also needs the bloq to have
         a `control_phase` attribute, and to support `tensor_contract()`.
+
+        In order to generate a unitary time-evolution operator (which is what this method is
+        assumed to do), the term itself must be Hermitian.  Therefore this method should raise
+        ValueError for non-Hermitian terms.
         """
         pass
 
