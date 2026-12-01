@@ -8,7 +8,7 @@ from pathlib import Path
 
 from openfermion import InteractionOperator
 
-from qhat.analysis.hamiltonian import Hamiltonian, load_fci, load_numpy
+from qhat.analysis.hamiltonian import Hamiltonian, load_fci, load_numpy, load_hdf5
 
 
 class MockConfig:
@@ -92,7 +92,7 @@ def check_32_2ru_III_3pl_operator(H, filetype):
     h1 = intop.one_body_tensor
     assert h1.shape == (14,14)
     # spot-check a few values
-    # note:  this code is 0-based, but indices in file are 1-based!
+    # note:  this code is 0-based, but indices in FCI file are 1-based!
     assert h1[0,0] == -12.71913914619708
     assert h1[1,3] == -0.0007824310522580448
     assert h1[13,13] == -3.202720690968762
@@ -104,7 +104,7 @@ def check_32_2ru_III_3pl_operator(H, filetype):
     h2 = intop.two_body_tensor
     assert h2.shape == (14,14,14,14)
     # spot-check a few values
-    # note:  this code is 0-based, but indices in file are 1-based!
+    # note:  this code is 0-based, but indices in FCI file are 1-based!
     assert h2[0,0,0,0] == 0.32205676424441054
     assert h2[1,2,4,7] == -0.006295966101239615
     assert h2[13,13,13,13] == 0.13420411336007884
@@ -189,6 +189,47 @@ def test_numpy_file_chemist_spatial():
     check_32_2ru_III_3pl_operator(H, "Numpy chemist spatial file")
 
 
+def test_hdf5_file_chemist_spatial():
+    """Test loading an HDF5 file in chemist spatial convention."""
+    # Path to the HDF5 file
+    test_file = Path(__file__).parent / "H2_sto-3g_singlet_0.7414.hdf5"
+    assert test_file.exists()
+
+    config_hamiltonian = MockConfig()
+    config_hamiltonian.filename = str(test_file)
+    config_hamiltonian.fermion_to_qubit_transform = None
+    config_hamiltonian.integral_convention = "chemist_spatial"
+
+    H = load_hdf5(config_hamiltonian)
+    assert isinstance(H, Hamiltonian)
+    intop = H.get_core_operator()
+    assert isinstance(intop, InteractionOperator)
+
+    # check scalars
+    n = H.num_qubits()
+    assert n == 4
+    ecore = intop.constant
+    assert ecore == 0.0
+
+    # check one-body coefficients
+    h1 = intop.one_body_tensor
+    assert h1.shape == (4,4)
+    # spot-check a few values
+    assert h1[0,0] == -1.2524635715927757
+    assert h1[0,2] == 0.
+    assert h1[3,3] == -0.4759487172683097
+
+    # check two-body coefficients
+    h2 = intop.two_body_tensor
+    assert h2.shape == (4,4,4,4)
+    # spot-check a few values
+    assert h2[0,0,0,0] == 0.3372443828669511
+    assert h2[0,1,3,2] == 0.09064440419713081
+    assert h2[3,3,3,3] == 0.34869688341114263
+
+    print("✓ HDF5 chemist spatial file loaded successfully")
+
+
 if __name__ == "__main__":
     print("Running file loader tests...\n")
 
@@ -196,5 +237,6 @@ if __name__ == "__main__":
     test_real_fci_file()
     test_numpy_file_openfermion()
     test_numpy_file_chemist_spatial()
+    test_hdf5_file_chemist_spatial()
 
     print("\n✓ All tests passed!")

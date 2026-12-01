@@ -152,16 +152,15 @@ support the following inputs source:
   second-quantization Hamiltonian. The scripts in the `hamiltonian_generator` directory create
   Hamiltonians in this format, providing only the one-body and two-body tensors.
 
-  For NumPy files, the configuration field `integral_convention` can be used to
+  For NumPy and HDF5 files, the configuration field `integral_convention` can be used to
   specify which convention is used by the one-body and two-body tensors.
   Allowed values are:
   - "openfermion" (the default):  physicist indexing, spin orbitals
   - "chemist_spin":  chemist indexing, spin orbitals
   - "chemist_spatial":  chemist indexing, spatial orbitals
 
-  For other file types, this field is ignored. HDF5 files are assumed to use the
-  "openfermion" convention, while FCIDUMP files by definition use the "chemist_spatial"
-  convention.
+  For FCIDUMP files, this field is ignored, since FCIDUMP files by definition
+  use the "chemist_spatial" convention.
 
   This function accepts optional parameters for specifying fermion-to-qubit and boson-to-qubit
   transformations:
