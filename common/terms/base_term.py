@@ -101,6 +101,21 @@ class BaseTerm(ABC):
         pass
 
     @abstractmethod
+    def is_hermitian(self) -> bool:
+        """
+        Is this term Hermitian (T = T†, aka self-adjoint)?
+
+        For many term types, this will be hard-coded.  But it is implemented as a function for term
+        types where it could be Hermitian or not depending on parameter values.
+        """
+        pass
+    # For future development:
+    # -- I think is_real_scaled_self_inverse will be needed for qDRIFT: the term is an involutive
+    #    (V = V⁻¹, aka self-inverse) operator multiplied by a real, non-zero constant (c ∈ ℝ, c ≠
+    #    0); T = c V.
+    # -- I think is_unitary will be needed for LCU: the term is unitary (T† = T⁻¹).
+
+    @abstractmethod
     def __str__(self) -> str:
         pass
 

@@ -12,6 +12,9 @@ from qhat.common.terms.base_term import BaseTerm
 class SinglePauliTerm(BaseTerm):
     """A single Pauli string as a term in a Hamiltonian.
 
+    Specifically, this holds a Pauli string with a real-valued coefficient, guaranteeing
+    hermiticity.
+
     Immutable, with equality and hash based on the Pauli string and coefficient; to change the
     coefficient, replace the term with a new one.
     """
@@ -66,6 +69,9 @@ class SinglePauliTerm(BaseTerm):
 
     def dense_string(self) -> str:
         return self.pauli_string.to_dense()
+
+    def is_hermitian(self) -> bool:
+        return True
 
     def __str__(self) -> str:
         return f"{self.coefficient:10.3e} {self.dense_string()}"
