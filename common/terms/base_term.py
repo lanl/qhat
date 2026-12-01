@@ -23,11 +23,14 @@ class BaseTerm(ABC):
           -- terms built separately from the same values are equal and hash the same, different
              terms are not equal, and terms work as set members and dict keys;
           -- attributes cannot be reassigned or added;
-          -- `num_qubits`, `to_pauli_strings`, `str` and `repr` return sensible values;
-          -- `sign_controlled` returns a term with one more qubit;
-          -- `generate_evolution_operator` returns a bloq with a `q` register of `num_qubits()`
-             qubits, a `control_phase`, a unitary matrix, an adjoint that is the conjugate
-             transpose, and a `ctrl` register when controlled.
+          -- `num_qubits`, `to_pauli_strings`, `is_hermitian`, `str` and `repr` return sensible
+             values, and a term that says it is Hermitian has a Hermitian matrix;
+          -- for a Hermitian term, `sign_controlled` returns a Hermitian term with one more qubit;
+          -- for a Hermitian term, `generate_evolution_operator` returns a bloq with a `q`
+             register of `num_qubits()` qubits, a `control_phase`, a unitary matrix, an adjoint
+             that is the conjugate transpose, and a `ctrl` register when controlled;
+          -- for a non-Hermitian term, `sign_controlled` and `generate_evolution_operator` raise
+             ValueError.
        `test_every_term_class_is_registered` fails if a term class under `common/terms/` has no
        entry.
     -- Put tests for behavior specific to your class in its own class in that file, like
@@ -94,6 +97,10 @@ class BaseTerm(ABC):
         For U = exp(-i T t / hbar), an exact continuous-time choice is R = T / 2.  For an
         approximated circuit (such as a product formula), construct V so that its implemented
         circuit satisfies V**2 = U.
+
+        The derivation above needs T (and therefore R) to be Hermitian: exp(+i R t / hbar) = V†
+        only holds for Hermitian R.  Therefore this method should raise ValueError for
+        non-Hermitian terms.  The returned term -Z_c ⊗ R is then also Hermitian.
         """
         pass
 
