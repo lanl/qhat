@@ -116,14 +116,21 @@ class TestTermContract:
         for term in make_examples():
             num_qubits = term.num_qubits()
             assert isinstance(num_qubits, int) and num_qubits >= 1
-            pauli_strings = term.to_pauli_strings()
-            assert pauli_strings
-            for pauli, coefficient in pauli_strings.items():
-                assert isinstance(pauli, PauliString) and pauli.num_qubits == num_qubits
-                assert isinstance(coefficient, numbers.Real)
             assert isinstance(str(term), str) and str(term)
             assert isinstance(repr(term), str) and repr(term)
             assert isinstance(term.is_hermitian(), bool)
+
+    def test_to_pauli_strings(self, make_examples):
+        for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.to_pauli_strings()
+                continue
+            pauli_strings = term.to_pauli_strings()
+            assert pauli_strings
+            for pauli, coefficient in pauli_strings.items():
+                assert isinstance(pauli, PauliString) and pauli.num_qubits == term.num_qubits()
+                assert isinstance(coefficient, numbers.Real)
 
     def test_hermitian_flag_matches_matrix(self, make_examples):
         # Only a one-way check: a term that says it is Hermitian must have a Hermitian matrix.

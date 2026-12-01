@@ -23,14 +23,15 @@ class BaseTerm(ABC):
           -- terms built separately from the same values are equal and hash the same, different
              terms are not equal, and terms work as set members and dict keys;
           -- attributes cannot be reassigned or added;
-          -- `num_qubits`, `to_pauli_strings`, `is_hermitian`, `str` and `repr` return sensible
-             values, and a term that says it is Hermitian has a Hermitian matrix;
+          -- `num_qubits`, `is_hermitian`, `str` and `repr` return sensible values, and a term
+             that says it is Hermitian has a Hermitian matrix;
           -- for a Hermitian term, `sign_controlled` returns a Hermitian term with one more qubit;
           -- for a Hermitian term, `generate_evolution_operator` returns a bloq with a `q`
              register of `num_qubits()` qubits, a `control_phase`, a unitary matrix, an adjoint
              that is the conjugate transpose, and a `ctrl` register when controlled;
-          -- for a non-Hermitian term, `sign_controlled` and `generate_evolution_operator` raise
-             ValueError.
+          -- for a Hermitian term, `to_pauli_strings` has real coefficients;
+          -- for a non-Hermitian term, `sign_controlled`, `generate_evolution_operator` and
+             `to_pauli_strings` raise ValueError.
        `test_every_term_class_is_registered` fails if a term class under `common/terms/` has no
        entry.
     -- Put tests for behavior specific to your class in its own class in that file, like
@@ -106,6 +107,12 @@ class BaseTerm(ABC):
 
     @abstractmethod
     def to_pauli_strings(self) -> dict[PauliString, float]:
+        """The term as {Pauli string: real coefficient}.
+
+        The coefficients are only all real for a Hermitian term, so this method should raise
+        ValueError for non-Hermitian terms.  (A non-Hermitian term can be part of a Hermitian
+        Hamiltonian, but only the Hamiltonian's summed coefficients are then real.)
+        """
         # TODO: This is a temporary bridge method to be removed once Pauli-based analyses
         #       (eigenvalue bounds, nested-commutator bounds, etc) are updated to use the term
         #       interface.
