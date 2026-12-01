@@ -123,6 +123,16 @@ class TestTermContract:
                 assert isinstance(coefficient, numbers.Real)
             assert isinstance(str(term), str) and str(term)
             assert isinstance(repr(term), str) and repr(term)
+            assert isinstance(term.is_hermitian(), bool)
+
+    def test_hermitian_flag_matches_matrix(self, make_examples):
+        # Only a one-way check: a term that says it is Hermitian must have a Hermitian matrix.
+        for term in make_examples():
+            if not term.is_hermitian():
+                continue
+            matrix = sum(coefficient * pauli_string_to_matrix(pauli.to_dense())
+                         for pauli, coefficient in term.to_pauli_strings().items())
+            np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-12)
 
     def test_sign_controlled_adds_a_qubit(self, make_examples):
         for term in make_examples():
@@ -140,7 +150,8 @@ class TestTermContract:
             assert hasattr(op, "control_phase")
             unitary = op.tensor_contract()
             assert unitary.shape == (2**n, 2**n)
-            np.testing.assert_allclose(unitary @ unitary.conj().T, np.eye(2**n), atol=1e-10)
+            if term.is_hermitian():  # exp(-i T t) is only unitary for Hermitian T
+                np.testing.assert_allclose(unitary @ unitary.conj().T, np.eye(2**n), atol=1e-10)
 
     def test_adjoint_evolution_operator(self, make_examples):
         for term in make_examples():
@@ -212,6 +223,10 @@ class TestSinglePauliTerm:
         assert term.to_pauli_strings() == {PauliString.from_dense("XIZ"): -0.25}
         assert repr(term) == "SinglePauliTerm(XIZ, -0.25)"
         assert "XIZ" in str(term)
+
+    def test_is_hermitian(self):
+        assert SinglePauliTerm("XIZ", -0.25).is_hermitian()
+        assert SinglePauliTerm((), 2.0, num_qubits=3).is_hermitian()
 
     def test_sign_controlled(self):
         assert SinglePauliTerm("XIZ", -0.25).sign_controlled() == SinglePauliTerm("ZXIZ", 0.25)
