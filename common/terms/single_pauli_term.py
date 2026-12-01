@@ -64,6 +64,7 @@ class SinglePauliTerm(BaseTerm):
         )
 
     def sign_controlled(self):
+        # Always Hermitian (see generate_evolution_operator), so no need to re-verify hermiticity.
         return SinglePauliTerm('Z' + self.dense_string(), -self.coefficient)
 
     def to_pauli_strings(self) -> dict[PauliString, float]:

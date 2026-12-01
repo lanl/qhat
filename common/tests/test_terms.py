@@ -134,14 +134,26 @@ class TestTermContract:
                          for pauli, coefficient in term.to_pauli_strings().items())
             np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-12)
 
-    def test_sign_controlled_adds_a_qubit(self, make_examples):
+    # Evolution operators and sign-controlled terms need a Hermitian term (see `BaseTerm`), so
+    # the tests below check them for the Hermitian examples and check that the others raise.
+
+    def test_sign_controlled(self, make_examples):
         for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.sign_controlled()
+                continue
             signed = term.sign_controlled()
             assert isinstance(signed, BaseTerm)
             assert signed.num_qubits() == term.num_qubits() + 1
+            assert signed.is_hermitian()
 
     def test_evolution_operator(self, make_examples):
         for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.generate_evolution_operator(0.3, 1.1)
+                continue
             n = term.num_qubits()
             op = term.generate_evolution_operator(0.3, 1.1)
             registers = {register.name: register for register in op.signature}
@@ -150,17 +162,24 @@ class TestTermContract:
             assert hasattr(op, "control_phase")
             unitary = op.tensor_contract()
             assert unitary.shape == (2**n, 2**n)
-            if term.is_hermitian():  # exp(-i T t) is only unitary for Hermitian T
-                np.testing.assert_allclose(unitary @ unitary.conj().T, np.eye(2**n), atol=1e-10)
+            np.testing.assert_allclose(unitary @ unitary.conj().T, np.eye(2**n), atol=1e-10)
 
     def test_adjoint_evolution_operator(self, make_examples):
         for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.generate_evolution_operator(0.3, 1.1, is_adjoint=True)
+                continue
             unitary = term.generate_evolution_operator(0.3, 1.1).tensor_contract()
             adjoint = term.generate_evolution_operator(0.3, 1.1, is_adjoint=True).tensor_contract()
             np.testing.assert_allclose(adjoint, unitary.conj().T, atol=1e-10)
 
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,))
+                continue
             n = term.num_qubits()
             op = term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,))
             registers = {register.name: register for register in op.signature}
