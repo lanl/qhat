@@ -3,6 +3,7 @@
 import attrs
 
 from qhat.common.pauli_string import PauliString
+from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
 
@@ -35,6 +36,9 @@ class FakeNonHermitianTerm(BaseTerm):
 
     def is_hermitian(self) -> bool:
         return False
+
+    def to_dense_matrix(self):
+        return self.coefficient * pauli_string_to_matrix(self.pauli_string.to_dense())
 
     # As `BaseTerm` requires, the methods that need a Hermitian term raise ValueError.
 

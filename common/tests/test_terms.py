@@ -139,13 +139,18 @@ class TestTermContract:
                 assert isinstance(pauli, PauliString) and pauli.num_qubits == term.num_qubits()
                 assert isinstance(coefficient, numbers.Real)
 
+    def test_to_dense_matrix_shape(self, make_examples):
+        for term in make_examples():
+            matrix = term.to_dense_matrix()
+            dimension = 2 ** term.num_qubits()
+            assert matrix.shape == (dimension, dimension)
+
     def test_hermitian_flag_matches_matrix(self, make_examples):
         # Only a one-way check: a term that says it is Hermitian must have a Hermitian matrix.
         for term in make_examples():
             if not term.is_hermitian():
                 continue
-            matrix = sum(coefficient * pauli_string_to_matrix(pauli.to_dense())
-                         for pauli, coefficient in term.to_pauli_strings().items())
+            matrix = term.to_dense_matrix()
             np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-12)
 
     # Evolution operators and sign-controlled terms need a Hermitian term (see `BaseTerm`), so
@@ -260,6 +265,13 @@ class TestSinglePauliTerm:
     def test_is_hermitian(self):
         assert SinglePauliTerm("XIZ", -0.25).is_hermitian()
         assert SinglePauliTerm((), 2.0, num_qubits=3).is_hermitian()
+
+    def test_to_dense_matrix(self):
+        # A multi-qubit string with a mix of operators and a coefficient that is neither 1 nor
+        # symmetric, so a wrong qubit order or a missing/misplaced coefficient shows up.
+        term = SinglePauliTerm("XZYI", -0.7)
+        np.testing.assert_allclose(
+            term.to_dense_matrix(), -0.7 * pauli_string_to_matrix("XZYI"), atol=1e-12)
 
     def test_sign_controlled(self):
         assert SinglePauliTerm("XIZ", -0.25).sign_controlled() == SinglePauliTerm("ZXIZ", 0.25)
