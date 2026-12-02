@@ -219,46 +219,13 @@ class Hamiltonian:
             matrix += term.to_dense_matrix()
         return matrix
 
-    def to_matrix(self, memory_threshold_gb, force_dense=None, force_sparse=None):
-        """
-        Convert the Hamiltonian to its exact matrix representation.
+    # TODO: Add a sparse / matrix-free counterpart of to_dense_matrix, for analyses of systems too
+    #       large for a dense matrix.  The design (a sparse operator object, or `@` on the term or
+    #       Hamiltonian itself) is an open question; see the TODO above `BaseTerm.to_dense_matrix`
+    #       in common/terms/base_term.py.  The caller, which knows how large a system it can
+    #       handle and what it needs, should choose between the dense and matrix-free versions;
+    #       the Hamiltonian should not decide for it.
 
-        The choice between dense and sparse representation is based on the memory
-        threshold. Dense matrices require (2^num_qubits)^2 * 16 bytes.
-
-        Parameters:
-            memory_threshold_gb: float, memory threshold in GB for dense representation
-            force_dense: bool or None, force dense matrix representation
-            force_sparse: bool or None, force matrix-free operator
-
-        Returns:
-            numpy array (dense) or PauliStringOperator (sparse/matrix-free)
-
-        Raises:
-            ValueError: If both force_dense and force_sparse are True
-
-        Example:
-            >>> hamiltonian = Hamiltonian(...)
-            >>> H_exact = hamiltonian.to_matrix(memory_threshold_gb=16.0)
-            >>> # For small systems: H_exact is numpy array
-            >>> # For large systems: H_exact is PauliStringOperator
-        """
-        from qhat.analysis.matrix_operations import create_hamiltonian_operator
-
-        # TODO: We'll need to add a to_matrix method to each term to support this feature
-        # Get Pauli strings as dense format (full string per term)
-        pauli_dict = {pstr.to_dense(): coeff for pstr, coeff in self.to_pauli_strings().items()}
-        num_qubits = self.num_qubits()
-
-        logger.verbose(f"Converting Hamiltonian to matrix for {num_qubits} qubits")
-        logger.verbose(f"Hamiltonian has {len(pauli_dict)} Pauli terms")
-
-        # Create operator (dense or sparse based on memory threshold)
-        return create_hamiltonian_operator(
-            pauli_dict, num_qubits, memory_threshold_gb,
-            force_dense=force_dense,
-            force_sparse=force_sparse
-        )
     def compute_initial_energy_bounds(
             self,
             config_hamiltonian: HamiltonianConfiguration):

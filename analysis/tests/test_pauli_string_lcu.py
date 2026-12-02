@@ -26,7 +26,7 @@ def test_pauli_string_lcu1():
     H = Hamiltonian.from_pauli_strings(pauli_data, 1)
 
     # Convert Hamiltonian to matrix
-    H_matrix = H.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = H.to_dense_matrix()
 
     # Create unitary operator and convert to matrix
     # energy error = 5.0 => probability_eps ~= 0.44
@@ -52,7 +52,7 @@ def test_pauli_string_lcu2():
     H = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
     # Convert Hamiltonian to matrix
-    H_matrix = H.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = H.to_dense_matrix()
 
     # Create unitary operator and convert to matrix
     # energy error = 5.0 => probability_eps ~= 0.10
@@ -103,7 +103,7 @@ def test_pauli_string_lcu_pyliqtr1():
     inst = PauliStringInstance(Hamiltonian.from_pauli_strings(pauli_data, 1))
 
     # Convert Hamiltonian to matrix
-    H_matrix = inst.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = inst.to_dense_matrix()
 
     # Create unitary operator and convert to matrix
     # energy error = 5.0 => probability_eps ~= 0.44
@@ -128,7 +128,7 @@ def test_pauli_string_lcu_pyliqtr2():
     inst = PauliStringInstance(Hamiltonian.from_pauli_strings(pauli_data, 2))
 
     # Convert Hamiltonian to matrix
-    H_matrix = inst.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = inst.to_dense_matrix()
 
     # Create unitary operator and convert to matrix
     # energy error = 5.0 => probability_eps ~= 0.10

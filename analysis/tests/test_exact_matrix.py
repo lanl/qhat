@@ -10,7 +10,6 @@ import tempfile
 import os
 
 from qhat.analysis.hamiltonian import Hamiltonian
-from qhat.analysis.matrix_operations import PauliStringOperator
 from qhat.common.pauli_utils import pauli_string_to_matrix
 
 
@@ -41,10 +40,10 @@ def test_hamiltonian_to_dense_matrix_returns_new_array():
 
 
 # =================================================================================================
-# Test Hamiltonian.to_matrix() Method
+# Test Hamiltonian.to_dense_matrix() with Known Hamiltonians
 # =================================================================================================
 
-def test_hamiltonian_to_matrix_small_system():
+def test_hamiltonian_to_dense_matrix_small_system():
     """Test converting a small Hamiltonian to dense matrix."""
     # Create a simple 2-qubit Hamiltonian
     pauli_data = {
@@ -54,8 +53,8 @@ def test_hamiltonian_to_matrix_small_system():
     }
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    # Convert to matrix (should be dense for 2 qubits with 1 GB threshold)
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    # Convert to matrix
+    H_matrix = hamiltonian.to_dense_matrix()
 
     # Verify it's a dense numpy array
     assert isinstance(H_matrix, np.ndarray)
@@ -65,46 +64,14 @@ def test_hamiltonian_to_matrix_small_system():
     assert np.allclose(H_matrix, H_matrix.conj().T)
 
 
-def test_hamiltonian_to_matrix_large_system():
-    """Test converting a large Hamiltonian to matrix-free operator."""
-    # Create a 20-qubit Hamiltonian (dimension 2^20 = 1,048,576)
-    pauli_data = {'X' * 20: 1.0}
-    hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 20)
-
-    # Convert to matrix (should be matrix-free for 20 qubits with 1 GB threshold)
-    H_op = hamiltonian.to_matrix(memory_threshold_gb=1.0)
-
-    # Verify it's a matrix-free operator
-    assert isinstance(H_op, PauliStringOperator)
-    assert H_op.shape == (2**20, 2**20)
-
-
-def test_hamiltonian_to_matrix_force_dense():
-    """Test forcing dense representation."""
-    pauli_data = {'ZZ': 0.5}
-    hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
-
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0, force_dense=True)
-    assert isinstance(H_matrix, np.ndarray)
-
-
-def test_hamiltonian_to_matrix_force_sparse():
-    """Test forcing sparse representation."""
-    pauli_data = {'ZZ': 0.5}
-    hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
-
-    H_op = hamiltonian.to_matrix(memory_threshold_gb=1.0, force_sparse=True)
-    assert isinstance(H_op, PauliStringOperator)
-
-
-def test_hamiltonian_to_matrix_known_eigenvalues():
+def test_hamiltonian_to_dense_matrix_known_eigenvalues():
     """Test that exact matrix has correct eigenvalues for known Hamiltonian."""
     # Simple 2-qubit Hamiltonian: H = Z⊗Z
     # Eigenvalues: [1, -1, -1, 1] (for basis |00⟩, |01⟩, |10⟩, |11⟩)
     pauli_data = {'ZZ': 1.0}
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     eigenvalues = np.linalg.eigvalsh(H_matrix)
     expected = np.array([-1, -1, 1, 1])  # Sorted
@@ -112,24 +79,24 @@ def test_hamiltonian_to_matrix_known_eigenvalues():
     assert np.allclose(sorted(eigenvalues), sorted(expected))
 
 
-def test_hamiltonian_to_matrix_identity():
+def test_hamiltonian_to_dense_matrix_identity():
     """Test Hamiltonian that's just identity."""
     pauli_data = {'II': 2.5}
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     expected = 2.5 * np.eye(4, dtype=complex)
     assert np.allclose(H_matrix, expected)
 
 
-def test_hamiltonian_to_matrix_pauli_x():
+def test_hamiltonian_to_dense_matrix_pauli_x():
     """Test Hamiltonian with Pauli X."""
     # H = X⊗I on 2 qubits
     pauli_data = {'XI': 1.0}
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     # Verify it's Hermitian
     assert np.allclose(H_matrix, H_matrix.conj().T)
@@ -139,7 +106,7 @@ def test_hamiltonian_to_matrix_pauli_x():
     assert np.allclose(sorted(eigenvalues), [-1, -1, 1, 1])
 
 
-def test_hamiltonian_to_matrix_multiple_terms():
+def test_hamiltonian_to_dense_matrix_multiple_terms():
     """Test Hamiltonian with multiple Pauli terms."""
     pauli_data = {
         'XX': 1.0,
@@ -149,7 +116,7 @@ def test_hamiltonian_to_matrix_multiple_terms():
     }
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     # Verify Hermiticity
     assert np.allclose(H_matrix, H_matrix.conj().T)
@@ -176,7 +143,7 @@ def test_exact_matrix_hermiticity():
         hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, num_qubits)
 
         # Force dense to make Hermiticity check easy
-        H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0, force_dense=True)
+        H_matrix = hamiltonian.to_dense_matrix()
 
         assert np.allclose(H_matrix, H_matrix.conj().T), \
             f"Matrix not Hermitian for {pauli_data}"
@@ -187,7 +154,7 @@ def test_exact_matrix_real_eigenvalues():
     pauli_data = {'XX': 1.0, 'YY': 0.5, 'ZZ': -0.3}
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
     eigenvalues = np.linalg.eigvalsh(H_matrix)
 
     # All eigenvalues should be real (imaginary part ~0)
@@ -199,40 +166,13 @@ def test_exact_matrix_energy_bounds():
     pauli_data = {'ZI': 1.0, 'IZ': 1.0, 'ZZ': -2.0}
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
     eigenvalues = np.linalg.eigvalsh(H_matrix)
 
     # For this Hamiltonian, eigenvalues should be in [-4, 4]
     # (rough bound: sum of absolute values)
     assert all(eigenvalues >= -4.1)  # Small tolerance
     assert all(eigenvalues <= 4.1)
-
-
-# =================================================================================================
-# Test Matrix-Free Operator Behavior
-# =================================================================================================
-
-def test_matrix_free_operator_matvec():
-    """Test matrix-free operator gives correct results."""
-    pauli_data = {'XX': 1.0, 'ZZ': -1.0}
-    hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
-
-    # Get both dense and sparse versions
-    H_dense = hamiltonian.to_matrix(memory_threshold_gb=1.0, force_dense=True)
-    H_sparse = hamiltonian.to_matrix(memory_threshold_gb=1.0, force_sparse=True)
-
-    # Test on a few different states
-    test_states = [
-        np.array([1, 0, 0, 0], dtype=complex),
-        np.array([0, 1, 0, 0], dtype=complex),
-        np.array([1, 1, 1, 1], dtype=complex) / 2,
-    ]
-
-    for state in test_states:
-        result_dense = H_dense @ state
-        result_sparse = H_sparse @ state
-        assert np.allclose(result_dense, result_sparse), \
-            "Dense and sparse results don't match"
 
 
 # =================================================================================================
@@ -249,7 +189,7 @@ def test_hamiltonian_from_pauli_strings():
     }
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_strings_sparse, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     assert H_matrix.shape == (4, 4)
     assert np.allclose(H_matrix, H_matrix.conj().T)
@@ -264,7 +204,7 @@ def test_three_qubit_system():
     }
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 3)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     assert H_matrix.shape == (8, 8)
     assert np.allclose(H_matrix, H_matrix.conj().T)
@@ -284,7 +224,7 @@ def test_single_qubit_hamiltonian():
     pauli_data = {'X': 1.0}
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 1)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     assert H_matrix.shape == (2, 2)
     # Pauli X eigenvalues are ±1
@@ -297,7 +237,7 @@ def test_empty_hamiltonian():
     pauli_data = {'II': 1.0}
     hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
 
-    H_matrix = hamiltonian.to_matrix(memory_threshold_gb=1.0)
+    H_matrix = hamiltonian.to_dense_matrix()
 
     expected = np.eye(4, dtype=complex)
     assert np.allclose(H_matrix, expected)
