@@ -28,7 +28,7 @@ from qualtran.resource_counting import QubitCount
 
 from qhat.common import controls
 from qhat.common.hermiticity import require_real_scalar
-from qhat.common.pauli_utils import validate_pauli_string
+from qhat.common.pauli_utils import pauli_string_to_matrix, validate_pauli_string
 
 if TYPE_CHECKING:
     import cirq
@@ -133,26 +133,10 @@ class PauliStringEvolution(Bloq):
         """Number of qubits the operator acts on."""
         return len(self.pauli_string)
 
-    def _get_pauli_matrix(self) -> np.ndarray:
-        """Get the matrix representation of the Pauli string."""
-        # Build up the full Pauli matrix via tensor products
-        pauli_matrices = {
-            'I': np.array([[1, 0], [0, 1]], dtype=complex),
-            'X': np.array([[0, 1], [1, 0]], dtype=complex),
-            'Y': np.array([[0, -1j], [1j, 0]], dtype=complex),
-            'Z': np.array([[1, 0], [0, -1]], dtype=complex),
-        }
-
-        result = pauli_matrices[self.pauli_string[0]]
-        for char in self.pauli_string[1:]:
-            result = np.kron(result, pauli_matrices[char])
-
-        return result
-
     def _compute_unitary_matrix(self) -> np.ndarray:
         """Compute the unitary matrix for this Pauli string evolution."""
         # Build the Pauli string matrix
-        P = self._get_pauli_matrix()
+        P = pauli_string_to_matrix(self.pauli_string)
 
         # Compute the evolution operator: exp(-i * coefficient * P * time / hbar), conjugate
         # transposed for the adjoint
