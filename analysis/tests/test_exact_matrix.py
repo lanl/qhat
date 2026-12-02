@@ -11,6 +11,33 @@ import os
 
 from qhat.analysis.hamiltonian import Hamiltonian
 from qhat.analysis.matrix_operations import PauliStringOperator
+from qhat.common.pauli_utils import pauli_string_to_matrix
+
+
+# =================================================================================================
+# Test Hamiltonian.to_dense_matrix() Method
+# =================================================================================================
+
+def test_hamiltonian_to_dense_matrix_sums_terms():
+    """Non-commuting terms with different coefficients are summed, not multiplied."""
+    pauli_data = {'XZ': 0.5, 'YI': -0.3, 'ZZ': 1.1, 'II': 0.2}
+    hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
+
+    expected = sum(coefficient * pauli_string_to_matrix(pauli)
+                   for pauli, coefficient in pauli_data.items())
+    matrix = hamiltonian.to_dense_matrix()
+    assert matrix.shape == (4, 4)
+    np.testing.assert_allclose(matrix, expected, atol=1e-12)
+    np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-12)
+
+
+def test_hamiltonian_to_dense_matrix_returns_new_array():
+    """Changing the returned matrix does not affect later calls."""
+    hamiltonian = Hamiltonian.from_pauli_strings({'XZ': 0.5}, 2)
+    first = hamiltonian.to_dense_matrix()
+    first[0, 0] = 99.0
+    np.testing.assert_allclose(
+        hamiltonian.to_dense_matrix(), 0.5 * pauli_string_to_matrix('XZ'), atol=1e-12)
 
 
 # =================================================================================================
