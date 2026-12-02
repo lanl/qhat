@@ -26,6 +26,8 @@ import numpy as np
 from scipy.sparse.linalg import LinearOperator
 import logging
 
+from qhat.common.pauli_utils import pauli_string_to_matrix
+
 logger = logging.getLogger(__name__)
 
 
@@ -57,75 +59,8 @@ def compute_unitarity_error(matrix):
 
 
 # =================================================================================================
-# Pauli Matrix Definitions
-# =================================================================================================
-
-# 2×2 Pauli matrices
-PAULI_I = np.array([[1, 0], [0, 1]], dtype=complex)
-PAULI_X = np.array([[0, 1], [1, 0]], dtype=complex)
-PAULI_Y = np.array([[0, -1j], [1j, 0]], dtype=complex)
-PAULI_Z = np.array([[1, 0], [0, -1]], dtype=complex)
-
-PAULI_MATRICES = {
-    'I': PAULI_I,
-    'X': PAULI_X,
-    'Y': PAULI_Y,
-    'Z': PAULI_Z
-}
-
-
-# =================================================================================================
 # Dense Matrix Operations (Small Systems)
 # =================================================================================================
-
-def pauli_char_to_matrix(char):
-    """
-    Convert a single Pauli character to its 2×2 matrix representation.
-
-    Parameters:
-        char: str, one of 'I', 'X', 'Y', 'Z'
-
-    Returns:
-        2×2 complex numpy array
-
-    Raises:
-        ValueError: If char is not a valid Pauli character
-    """
-    char = char.upper()
-    if char not in PAULI_MATRICES:
-        raise ValueError(f"Invalid Pauli character: '{char}'. Must be one of I, X, Y, Z.")
-    return PAULI_MATRICES[char]
-
-
-def pauli_string_to_matrix(pauli_string):
-    """
-    Convert a Pauli string to its full matrix representation.
-
-    A Pauli string like "XYZ" represents X ⊗ Y ⊗ Z (tensor product).
-
-    Parameters:
-        pauli_string: str, string of Pauli characters (e.g., "XYZ", "IXZI")
-
-    Returns:
-        2^n × 2^n complex numpy array, where n = len(pauli_string)
-
-    Example:
-        >>> mat = pauli_string_to_matrix("XY")
-        >>> mat.shape
-        (4, 4)
-    """
-    if not pauli_string:
-        return np.array([[1]], dtype=complex)
-
-    # Start with the first Pauli matrix
-    result = pauli_char_to_matrix(pauli_string[0])
-
-    # Tensor product with remaining matrices
-    for char in pauli_string[1:]:
-        result = np.kron(result, pauli_char_to_matrix(char))
-
-    return result
-
 
 def pauli_dict_to_matrix(pauli_dict, num_qubits):
     """
