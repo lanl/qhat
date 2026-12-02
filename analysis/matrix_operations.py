@@ -10,6 +10,11 @@ The choice between dense and sparse representation is based on a memory threshol
     - Default threshold: 16 GB (allows dense up to 15 qubits, dimension 32768)
     - Calculations performed in log space to safely handle large qubit counts
 
+Analyses that need a dense matrix no longer come through here: they call
+Hamiltonian.to_dense_matrix(), which sums the terms' own dense matrices.  The dense/matrix-free
+choice below is only used by Hamiltonian.to_matrix(), which remains until a matrix-free counterpart
+of to_dense_matrix exists.
+
 Dense representation (memory ≤ threshold):
     - Use dense matrix representation via pauli_dict_to_matrix()
     - Fast, simple, allows direct matrix operations
@@ -320,8 +325,9 @@ def get_operator_type(num_qubits, memory_threshold_gb, force_dense=None, force_s
         return "sparse"
 
 
-# TODO: A lot of these operations will no longer be needed once the terms manage generating
-#       matrices on their own.
+# TODO: The dense branch (pauli_dict_to_matrix) is superseded by Hamiltonian.to_dense_matrix, and
+#       this function goes away along with Hamiltonian.to_matrix once a matrix-free counterpart of
+#       to_dense_matrix exists.
 def create_hamiltonian_operator(pauli_dict, num_qubits, memory_threshold_gb, force_dense=None, force_sparse=None):
     """
     Create either a dense matrix or matrix-free operator for the Hamiltonian.
