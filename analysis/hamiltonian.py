@@ -78,7 +78,8 @@ class Hamiltonian:
     A Hamiltonian is represented as a sum of terms.  Each term may itself be non-Hermitian, but the
     overall Hamiltonian is assumed to be Hermitian.  However a detailed hermiticity check would be
     expensive, so the constraint is not guaranteed by this class -- only by the calling sites that
-    build a Hamiltonian instance.
+    build a Hamiltonian instance.  The `from_*` classmethods check their inputs; code that calls
+    the constructor directly is responsible for passing terms whose sum is Hermitian.
     """
     def __init__(self, terms, num_qubits, core_operator=None):
         """
