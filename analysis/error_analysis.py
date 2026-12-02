@@ -290,7 +290,6 @@ def error_analysis(
     Returns:
         Dictionary with error metrics
     """
-    from qhat.analysis.matrix_operations import PauliStringOperator
     from qhat.analysis.file_io import load_eigendecomposition, load_state
     from qhat.analysis.operators import OperatorRepresentation
     import scipy.linalg
