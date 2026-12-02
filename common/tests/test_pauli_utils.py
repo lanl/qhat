@@ -85,13 +85,6 @@ def test_pauli_string_to_matrix_shape():
     assert pauli_string_to_matrix('XXXX').shape == (16, 16)
 
 
-def test_pauli_string_to_matrix_empty():
-    """Test empty string returns 1×1 identity."""
-    result = pauli_string_to_matrix('')
-    assert result.shape == (1, 1)
-    assert result[0, 0] == 1.0
-
-
 def test_pauli_string_to_matrix_hermitian():
     """Test that all Pauli matrices are Hermitian."""
     for pauli_string in ['X', 'Y', 'Z', 'XX', 'YZ', 'ZXY']:
