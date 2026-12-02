@@ -8,6 +8,8 @@ including validation and analytical computation utilities.
 import numpy as np
 from scipy.linalg import expm
 
+from qhat.common.pauli_string import PAULI_MATRICES
+
 
 def validate_pauli_string(pauli_string: str) -> None:
     """Validate that a Pauli string contains only valid characters.
@@ -45,16 +47,10 @@ def get_pauli_matrix(char):
     Raises:
         ValueError: If char is not a valid Pauli character
     """
-    if char == 'I':
-        return np.array([[1, 0], [0, 1]], dtype=complex)
-    elif char == 'X':
-        return np.array([[0, 1], [1, 0]], dtype=complex)
-    elif char == 'Y':
-        return np.array([[0, -1j], [1j, 0]], dtype=complex)
-    elif char == 'Z':
-        return np.array([[1, 0], [0, -1]], dtype=complex)
-    else:
-        raise ValueError(f"Invalid Pauli character: {char}")
+    try:
+        return PAULI_MATRICES[char]
+    except KeyError:
+        raise ValueError(f"Invalid Pauli character: {char}") from None
 
 
 def pauli_string_to_matrix(pauli_string):
@@ -71,6 +67,8 @@ def pauli_string_to_matrix(pauli_string):
         >>> P.shape
         (4, 4)
     """
+    if not pauli_string:
+        return np.array([[1]], dtype=complex)
     result = get_pauli_matrix(pauli_string[0])
     for char in pauli_string[1:]:
         result = np.kron(result, get_pauli_matrix(char))

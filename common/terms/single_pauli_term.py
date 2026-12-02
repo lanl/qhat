@@ -5,7 +5,7 @@ import numpy as np
 
 from qhat.common import controls
 from qhat.common.hermiticity import require_real_scalar
-from qhat.common.pauli_string import PauliString
+from qhat.common.pauli_string import PAULI_MATRICES, PauliString
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.terms.base_term import BaseTerm
 
@@ -43,8 +43,6 @@ class SinglePauliTerm(BaseTerm):
         return self.pauli_string.num_qubits
 
     def to_dense_matrix(self):
-        # TODO: Should PAULI_MATRICES be defined in this module and removed from matrix_operations?
-        from qhat.analysis.matrix_operations import PAULI_MATRICES
         dense_str = self.pauli_string.to_dense()
         result = self.coefficient * PAULI_MATRICES[dense_str[0]]
         # Sequential Kronecker products build intermediate matrices, but each is a quarter the size
