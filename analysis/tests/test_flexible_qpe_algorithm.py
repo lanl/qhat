@@ -3,7 +3,6 @@ Tests for QPE construction in analysis/algorithm.py: the "QPE: QHAT flexible" an
 "QPE: qualtran textbook" methods and phase-register sizing.
 """
 
-import functools
 import itertools
 import math
 
@@ -25,16 +24,13 @@ from qhat.common.pauli_string_evolution import PauliStringEvolution
 from .term_helpers import single_pauli_terms
 from qhat.common.trotter_flattened import Trotterization
 
-PAULIS = {"I": np.eye(2), "X": np.array([[0, 1], [1, 0]]),
-          "Y": np.array([[0, -1j], [1j, 0]]), "Z": np.diag([1, -1])}
-
 # Commuting terms, so one Trotter step is exact. Eigenstates are the Bell states, with energies
 # -1, 0, 0.4 and 0.6; the one-norm bound is [-1, 1].
 BELL_TERMS = [("ZZ", 0.5), ("XX", 0.3), ("YY", 0.2)]
 
 
 def hamiltonian_matrix(terms):
-    return sum(c * functools.reduce(np.kron, [PAULIS[p] for p in s]) for s, c in terms)
+    return sum(term.to_dense_matrix() for term in single_pauli_terms(terms))
 
 
 def make_config(method="QPE: QHAT flexible", **kwargs):
