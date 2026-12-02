@@ -118,7 +118,7 @@ class TestExpansion:
 
     def test_empty_terms_raises_error(self):
         """Test that zero terms raises error."""
-        with pytest.raises(ValueError, match="at least one Pauli term"):
+        with pytest.raises(ValueError, match="at least one term"):
             expand_ramped_trotterization(0, [1.0], 1)
 
     def test_zero_steps_raises_error(self):
@@ -219,13 +219,18 @@ class TestInstantiation:
 
     def test_different_length_strings_raise_error(self):
         """Test that different length strings raise error."""
-        with pytest.raises(ValueError, match="same length"):
+        with pytest.raises(ValueError, match="same number of qubits"):
             Trotterization(
                 hamiltonian_terms=_terms((("XI", 1.0), ("XYZ", 1.0))),
                 coefficients=(1.0,),
                 time=1.0,
                 num_steps=1
             )
+
+    # TODO: Once a non-Hermitian term type exists, add a test here that `Trotterization` raises
+    #       ValueError for a non-Hermitian term (see the Hermiticity check in
+    #       `Trotterization.__attrs_post_init__`).  Every current term type (`SinglePauliTerm`) is
+    #       always Hermitian, so the check can't be exercised yet.
 
     def test_invalid_character_raises_error(self):
         """Test that invalid characters raise error."""
