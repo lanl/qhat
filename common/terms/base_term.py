@@ -23,8 +23,9 @@ class BaseTerm(ABC):
           -- terms built separately from the same values are equal and hash the same, different
              terms are not equal, and terms work as set members and dict keys;
           -- attributes cannot be reassigned or added;
-          -- `num_qubits`, `is_hermitian`, `str` and `repr` return sensible values, and a term
-             that says it is Hermitian has a Hermitian matrix;
+          -- `num_qubits`, `is_hermitian`, `str` and `repr` return sensible values;
+          -- `to_dense_matrix` returns a 2^n x 2^n matrix, which is Hermitian for a term that
+             says it is Hermitian;
           -- for a Hermitian term, `sign_controlled` returns a Hermitian term with one more qubit;
           -- for a Hermitian term, `generate_evolution_operator` returns a bloq with a `q`
              register of `num_qubits()` qubits, a `control_phase`, a unitary matrix, an adjoint
@@ -55,8 +56,11 @@ class BaseTerm(ABC):
     #       operations.
     @abstractmethod
     def to_dense_matrix(self):
-        """
-        Generates a dense matrix that implements this term.
+        """The term itself (coefficient included) as a dense complex matrix.
+
+        The matrix is 2^n x 2^n, where n is `num_qubits()`.  Qubit 0 is the leftmost tensor
+        factor, so the matrix of "XZ" is kron(X, Z).  It is Hermitian whenever `is_hermitian()` is
+        True.  The size grows as 4^n, so this suits small systems only.
         """
         pass
 
