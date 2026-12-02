@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Dict, Optional, Set, Tuple
 
 import attrs
 import numpy as np
-from scipy.linalg import expm
 
 from numpy.typing import NDArray
 from qualtran import Bloq, BloqBuilder, CtrlSpec, QBit, Register, Side, Signature, Soquet, SoquetT
@@ -139,9 +138,11 @@ class PauliStringEvolution(Bloq):
         P = pauli_string_to_matrix(self.pauli_string)
 
         # Compute the evolution operator: exp(-i * coefficient * P * time / hbar), conjugate
-        # transposed for the adjoint
-        angle = -1j * self.coefficient * self.time / self.hbar
-        U = expm(angle * P)
+        # transposed for the adjoint.  A Pauli string squares to the identity, so the exponential
+        # series collapses to cos(theta) I - i sin(theta) P, which avoids a dense matrix
+        # exponential.
+        theta = self.coefficient * self.time / self.hbar
+        U = np.cos(theta) * np.eye(P.shape[0]) - 1j * np.sin(theta) * P
 
         U = U.conj().T if self.is_adjoint else U
         if self.omit_control_phase:
