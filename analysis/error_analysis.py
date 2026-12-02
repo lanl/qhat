@@ -3,7 +3,7 @@ import logging
 
 from qhat.analysis.config_types import AnalysisConfiguration
 from qhat.analysis.file_io import load_state
-from qhat.analysis.matrix_operations import compute_unitarity_error
+from qhat.analysis.matrix_eigendecomposition import compute_unitarity_error
 from qhat.analysis.utils import normalize_string_or_list_to_list
 
 logger = logging.getLogger(__name__)
