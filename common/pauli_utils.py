@@ -67,8 +67,6 @@ def pauli_string_to_matrix(pauli_string):
         >>> P.shape
         (4, 4)
     """
-    if not pauli_string:
-        return np.array([[1]], dtype=complex)
     result = get_pauli_matrix(pauli_string[0])
     for char in pauli_string[1:]:
         result = np.kron(result, get_pauli_matrix(char))
