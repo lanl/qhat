@@ -72,6 +72,14 @@ def _pauli_terms_from_qubit_operator(qubit_operator, num_qubits):
 # -------------------------------------------------------------------------------------------------
 
 class Hamiltonian:
+    """
+    The Hamiltonian operator
+
+    A Hamiltonian is represented as a sum of terms.  Each term may itself be non-Hermitian, but the
+    overall Hamiltonian is assumed to be Hermitian.  However a detailed hermiticity check would be
+    expensive, so the constraint is not guaranteed by this class -- only by the calling sites that
+    build a Hamiltonian instance.
+    """
     def __init__(self, terms, num_qubits, core_operator=None):
         """
         Construct a Hamiltonian from a collection of terms and a number of qubits (optionally also
@@ -124,6 +132,11 @@ class Hamiltonian:
         # TODO: This is a temporary bridge method to be removed once Pauli-based analyses
         #       (eigenvalue bounds, nested-commutator bounds, etc) are updated to use the term
         #       interface.
+        #    -- Currently we require that each individual term's to_pauli_strings verify that the
+        #       term is Hermitian, which ultimately guarantees that the Hamiltonian is Hermitian
+        #       but is overly restrictive.  However, since this is a temporary bridge method we
+        #       ignore that.  I hope to resolve all usage of to_pauli_strings and remove this
+        #       bridge method before we ever add a non-Hermitian term type.
         pauli_strings = {}
         for term in self._terms:
             term_dict = term.to_pauli_strings()
