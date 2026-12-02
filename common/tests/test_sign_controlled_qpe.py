@@ -18,7 +18,6 @@ from qualtran.resource_counting import QubitCount, get_cost_value
 from qualtran.resource_counting._qubit_counts import _cbloq_max_width
 
 from qhat.common.flexible_qpe import FlexibleQPE
-from qhat.common.pauli_utils import pauli_string_to_matrix
 from .term_helpers import single_pauli_terms
 from qhat.common.trotter_flattened import Trotterization
 from .test_multi_control import block_matrix
@@ -35,13 +34,12 @@ def trotter(method="fourth order", num_steps=4, terms=TERMS, **kwargs):
 
 
 def reference(tr, sign=1):
-    """exp(-i sign h c dt P / hbar) for each term of the expanded sequence, built here."""
+    """exp(-i sign c dt T / hbar) for each term T of the expanded sequence, built here."""
     dt = tr.time / tr.num_steps
     out = np.eye(2**tr.num_qubits, dtype=complex)
     for i, c in tr.expanded_sequence:
         term = tr.hamiltonian_terms[i]
-        out = expm(-1j * sign * term.coefficient * c * dt / tr.hbar
-                   * pauli_string_to_matrix(term.pauli_string.to_dense())) @ out
+        out = expm(-1j * sign * c * dt / tr.hbar * term.to_dense_matrix()) @ out
     return out.conj().T if tr.is_adjoint else out
 
 
