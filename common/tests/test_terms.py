@@ -22,6 +22,7 @@ from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from .term_helpers import FakeNonHermitianTerm
 
 
 # Maps each term class to a function that returns a list of at least two terms that differ from
@@ -32,6 +33,12 @@ TERM_EXAMPLES = {
         SinglePauliTerm("XZI", -0.5),
         SinglePauliTerm("IYY", 0.5),
         SinglePauliTerm("III", 0.25),
+    ],
+    # Test-only, so that the contract's checks for non-Hermitian terms run.
+    FakeNonHermitianTerm: lambda: [
+        FakeNonHermitianTerm("XZI", 0.5j),
+        FakeNonHermitianTerm("XZI", 0.5 + 0.5j),
+        FakeNonHermitianTerm("IYY", 0.5j),
     ],
 }
 
