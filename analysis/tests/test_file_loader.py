@@ -197,12 +197,12 @@ def test_hdf5_file_chemist_spatial():
 
     config_hamiltonian = MockConfig()
     config_hamiltonian.filename = str(test_file)
-    config_hamiltonian.fermion_to_qubit_transform = None
+    config_hamiltonian.fermion_to_qubit_transform = "JW"
     config_hamiltonian.integral_convention = "chemist_spatial"
 
     H = load_hdf5(config_hamiltonian)
     assert isinstance(H, Hamiltonian)
-    intop = H.get_core_operator()
+    intop = H.core_operator()
     assert isinstance(intop, InteractionOperator)
 
     # check scalars
