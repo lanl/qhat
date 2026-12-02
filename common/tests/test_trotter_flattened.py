@@ -14,7 +14,7 @@ from qualtran.cirq_interop.t_complexity_protocol import t_complexity
 
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
-from .term_helpers import single_pauli_terms as _terms
+from .term_helpers import FakeNonHermitianTerm, single_pauli_terms as _terms
 from qhat.common.trotter_flattened import (
     Trotterization,
     build_ramped_trotterized_unitary,
@@ -227,10 +227,18 @@ class TestInstantiation:
                 num_steps=1
             )
 
-    # TODO: Once a non-Hermitian term type exists, add a test here that `Trotterization` raises
-    #       ValueError for a non-Hermitian term (see the Hermiticity check in
-    #       `Trotterization.__attrs_post_init__`).  Every current term type (`SinglePauliTerm`) is
-    #       always Hermitian, so the check can't be exercised yet.
+    def test_non_hermitian_term_raises_error(self):
+        """Test that a non-Hermitian term raises error, even when the terms sum to a Hermitian
+        operator."""
+        with pytest.raises(ValueError, match="must be Hermitian"):
+            Trotterization(
+                hamiltonian_terms=(SinglePauliTerm("XI", 1.0),
+                                   FakeNonHermitianTerm("ZZ", 0.5j),
+                                   FakeNonHermitianTerm("ZZ", -0.5j)),
+                coefficients=(1.0,),
+                time=1.0,
+                num_steps=1
+            )
 
     def test_invalid_character_raises_error(self):
         """Test that invalid characters raise error."""
