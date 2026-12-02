@@ -918,7 +918,8 @@ class Trotterization(Bloq):
     def is_symmetric(self) -> bool:
         """True if the expanded sequence reads the same backwards (coefficients equal to 1e-12
         relative), so that U(-time) == U^dagger (which relies on every term being Hermitian, as
-        `__attrs_post_init__` checks). Second and fourth order are; first and third order aren't. Checked on the repeat pattern, without expanding the sequence."""
+        `__attrs_post_init__` checks). Second and fourth order are; first and third order aren't.
+        Checked on the repeat pattern, without expanding the sequence."""
         def same(a, b):
             return len(a) == len(b) and all(
                 i == j and np.isclose(x, y, rtol=1e-12, atol=0) for (i, x), (j, y) in zip(a, b))
@@ -937,9 +938,10 @@ class Trotterization(Bloq):
 
         Each term T becomes `T.sign_controlled()` (for a Pauli term (P, h), ("Z" + P, -h)) on one
         more qubit, `q[0]` being the control, so the result is again a Trotterization (the terms
-        are Hermitian, as `sign_controlled` requires, because `Trotterization` checks it): per term 1 rotation, 2 more CNOTs than V, no T and
-        no ancilla (an all-identity term becomes 1 rotation on the control). On control |0> it
-        is V(-time), which is V^dagger only for a symmetric sequence, so other methods raise.
+        are Hermitian, as `sign_controlled` requires, because `Trotterization` checks it): per
+        term 1 rotation, 2 more CNOTs than V, no T and no ancilla (an all-identity term becomes 1
+        rotation on the control). On control |0> it is V(-time), which is V^dagger only for a
+        symmetric sequence, so other methods raise.
 
         It equals (I x V^dagger) times controlled-V^2, so it is *not* controlled-V and
         `.controlled()` never returns it. `FlexibleQPE` uses it with
