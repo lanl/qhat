@@ -205,6 +205,20 @@ class Hamiltonian:
             The total energy shift applied via energy_shift() calls
         """
         return self._energy_shift_total
+
+    def to_dense_matrix(self):
+        """
+        The sum of the terms as a dense 2^n x 2^n complex matrix, n = `num_qubits()`.
+
+        The matrix takes 4^n entries of memory and nothing here checks the size, so the caller is
+        responsible for only asking for it when it fits.
+        """
+        dimension = 2 ** self._num_qubits
+        matrix = np.zeros((dimension, dimension), dtype=np.complex128)
+        for term in self._terms:
+            matrix += term.to_dense_matrix()
+        return matrix
+
     def to_matrix(self, memory_threshold_gb, force_dense=None, force_sparse=None):
         """
         Convert the Hamiltonian to its exact matrix representation.
