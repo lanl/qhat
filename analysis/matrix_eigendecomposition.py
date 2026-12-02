@@ -55,36 +55,6 @@ def compute_unitary_matrix(bloq):
         raise
 
 # -------------------------------------------------------------------------------------------------
-
-def compute_exact_matrix(hamiltonian):
-    """
-    Compute the exact matrix representation of the Hamiltonian.
-
-    This computes the Hamiltonian matrix without any approximations (no Trotter,
-    no double-factorization).
-
-    Parameters:
-        hamiltonian: The Hamiltonian object
-
-    Returns:
-        Dense numpy array (small systems) or PauliStringOperator (large systems)
-
-    Raises:
-        Exception: If matrix computation fails
-    """
-    if hamiltonian is None:
-            raise ValueError("Exact matrix/eigendecomposition computation requires "
-                             "exact_hamiltonian parameter.")
-    try:
-        return hamiltonian.to_dense_matrix()
-    except Exception as e:
-        logger.info(
-            f"ERROR: Failed to compute exact Hamiltonian matrix: {e}\n"
-            "This may indicate an issue with the Hamiltonian representation."
-        )
-        raise
-
-# -------------------------------------------------------------------------------------------------
 # Matrix output
 # -------------------------------------------------------------------------------------------------
 
