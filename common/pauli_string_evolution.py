@@ -68,7 +68,8 @@ class PauliStringEvolution(Bloq):
     Attributes:
         pauli_string: String of Pauli operators, e.g., "IXXYIIZ". Each character must be
             one of 'I', 'X', 'Y', or 'Z'.
-        coefficient: Scalar coefficient multiplying the Pauli string in the Hamiltonian.
+        coefficient: Real scalar coefficient multiplying the Pauli string in the Hamiltonian.  It
+            must be real so that the term is Hermitian and U is unitary.
         time: Evolution time parameter.
         hbar: Reduced Planck constant (default 1.0 for natural units).
         is_adjoint: If True, the operator is U^dagger = exp(+i * coefficient * PauliString * time

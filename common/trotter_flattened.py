@@ -2,8 +2,8 @@
 Trotterization Bloq for time evolution under non-commuting Hamiltonians.
 
 This module implements Trotterization with ramped coefficients, expanding all steps and
-ramps into a single flat sequence of Pauli string evolutions. Adjacent terms with the
-same Pauli string are combined for efficiency.
+ramps into a single flat sequence of term evolutions. Adjacent identical terms are combined
+for efficiency.  All terms must be Hermitian, so that each term's evolution is unitary.
 """
 
 import logging
@@ -257,8 +257,10 @@ def get_trotterization_coefficients(method):
 class Trotterization(Bloq):
     """Time evolution using Trotterization with ramped coefficients.
 
-    Implements the approximate time evolution operator U ≈ exp(-i H t / ℏ) for a
-    Hamiltonian H = sum_i (h_i * P_i) where P_i are Pauli strings that may not commute.
+    Implements the approximate time evolution operator U ≈ exp(-i H t / ℏ) for a Hamiltonian H =
+    sum_i (T_i) where T_i are Hermitian terms that may or may not commute.  Terms must be Hermitian
+    or the time-evolution operators will not be unitary and the Trotterization will not be
+    implementable on a quantum computer.
 
     The Trotterization uses ramped coefficients (e.g., second-order, fourth-order methods)
     to achieve higher accuracy. All steps and ramps are expanded into a single flat
@@ -333,7 +335,7 @@ class Trotterization(Bloq):
     def __attrs_post_init__(self):
         """Validate inputs."""
         if len(self.hamiltonian_terms) == 0:
-            raise ValueError("Must provide at least one Pauli term.")
+            raise ValueError("Must provide at least one term.")
         if self.num_steps <= 0:
             raise ValueError(f"num_steps must be positive, got {self.num_steps}")
         if len(self.coefficients) == 0:
@@ -343,8 +345,15 @@ class Trotterization(Bloq):
         lengths = {term.num_qubits() for term in self.hamiltonian_terms}
         if len(lengths) > 1:
             raise ValueError(
-                f"All Pauli strings must have the same length. Got lengths: {lengths}"
+                f"All terms must use the same number of qubits. Got qubit counts: {lengths}"
             )
+
+        # Check all terms are Hermitian (otherwise time-evolution operators won't be unitary)
+        for term in self.hamiltonian_terms:
+            if not term.is_hermitian():
+                raise ValueError(
+                    "All terms must be Hermitian or time-evolution operators will not be "
+                    f"unitary.  Term {term} is not Hermitian.")
 
         # Coerce into correct types
         object.__setattr__(self, "coefficients", tuple(
@@ -686,8 +695,9 @@ class Trotterization(Bloq):
         `ctrl_values` and the identity elsewhere, with the controls as the most significant qubits.
 
         Returns:
-            The full unitary matrix as a numpy array with shape (2^n, 2^n), where n is the number
-            of qubits plus the number of controls
+            The full unitary matrix (the terms are Hermitian, so each evolution is unitary) as a
+            numpy array with shape (2^n, 2^n), where n is the number of qubits plus the number of
+            controls
 
         Example:
             >>> trotter = Trotterization.from_method(
@@ -826,7 +836,7 @@ class Trotterization(Bloq):
 
     @property
     def num_terms(self) -> int:
-        """Number of Pauli string terms in the Hamiltonian."""
+        """Number of terms in the Hamiltonian."""
         return len(self.hamiltonian_terms)
 
     @property
@@ -907,8 +917,9 @@ class Trotterization(Bloq):
     @cached_property
     def is_symmetric(self) -> bool:
         """True if the expanded sequence reads the same backwards (coefficients equal to 1e-12
-        relative), so that U(-time) == U^dagger. Second and fourth order are; first and third
-        order aren't. Checked on the repeat pattern, without expanding the sequence."""
+        relative), so that U(-time) == U^dagger (which relies on every term being Hermitian, as
+        `__attrs_post_init__` checks). Second and fourth order are; first and third order aren't.
+        Checked on the repeat pattern, without expanding the sequence."""
         def same(a, b):
             return len(a) == len(b) and all(
                 i == j and np.isclose(x, y, rtol=1e-12, atol=0) for (i, x), (j, y) in zip(a, b))
@@ -925,10 +936,12 @@ class Trotterization(Bloq):
     def sign_controlled(self) -> 'Trotterization':
         """The sign-controlled evolution of this bloq V: V on control |1>, V^dagger on |0>.
 
-        Each term (P, h) becomes ("Z" + P, -h) on one more qubit, `q[0]` being the control, so
-        the result is again a Trotterization: per term 1 rotation, 2 more CNOTs than V, no T and
-        no ancilla (an all-identity term becomes 1 rotation on the control). On control |0> it
-        is V(-time), which is V^dagger only for a symmetric sequence, so other methods raise.
+        Each term T becomes `T.sign_controlled()` (for a Pauli term (P, h), ("Z" + P, -h)) on one
+        more qubit, `q[0]` being the control, so the result is again a Trotterization (the terms
+        are Hermitian, as `sign_controlled` requires, because `Trotterization` checks it): per
+        term 1 rotation, 2 more CNOTs than V, no T and no ancilla (an all-identity term becomes 1
+        rotation on the control). On control |0> it is V(-time), which is V^dagger only for a
+        symmetric sequence, so other methods raise.
 
         It equals (I x V^dagger) times controlled-V^2, so it is *not* controlled-V and
         `.controlled()` never returns it. `FlexibleQPE` uses it with

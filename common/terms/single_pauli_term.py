@@ -12,6 +12,9 @@ from qhat.common.terms.base_term import BaseTerm
 class SinglePauliTerm(BaseTerm):
     """A single Pauli string as a term in a Hamiltonian.
 
+    Specifically, this holds a Pauli string with a real-valued coefficient, guaranteeing
+    hermiticity.
+
     Immutable, with equality and hash based on the Pauli string and coefficient; to change the
     coefficient, replace the term with a new one.
     """
@@ -49,6 +52,8 @@ class SinglePauliTerm(BaseTerm):
         controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD,
         omit_control_phase: bool = False,
     ):
+        # Single Pauli string terms with real coefficients (which is what this type models) are
+        # always Hermitian, so no need to re-verify hermiticity.
         return PauliStringEvolution(
             self.dense_string(), self.coefficient, t, hbar,
             is_adjoint=is_adjoint,
@@ -59,13 +64,18 @@ class SinglePauliTerm(BaseTerm):
         )
 
     def sign_controlled(self):
+        # Always Hermitian (see generate_evolution_operator), so no need to re-verify hermiticity.
         return SinglePauliTerm('Z' + self.dense_string(), -self.coefficient)
 
     def to_pauli_strings(self) -> dict[PauliString, float]:
+        # Always Hermitian (see generate_evolution_operator), so no need to re-verify hermiticity.
         return {self.pauli_string : self.coefficient}
 
     def dense_string(self) -> str:
         return self.pauli_string.to_dense()
+
+    def is_hermitian(self) -> bool:
+        return True
 
     def __str__(self) -> str:
         return f"{self.coefficient:10.3e} {self.dense_string()}"

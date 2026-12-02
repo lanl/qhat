@@ -55,8 +55,18 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - Optional combining of adjacent identical terms (reduces operation count, benefit varies by Hamiltonian)
   - Evolves each Hamiltonian term with the bloq from its `generate_evolution_operator` (see
     `terms/`), so the terms can be of different types
+  - Requires every term to be Hermitian (`is_hermitian()`), so that each term's time evolution is
+    unitary; it raises `ValueError` otherwise
   - **Comprehensively tested**
   - **Recommended for all use cases**
+
+### Hamiltonian Terms
+
+- **`terms/`**: The Hamiltonian term types (`BaseTerm` and its subclasses, such as
+  `SinglePauliTerm`).  Each term reports `is_hermitian()`.  The methods that build a unitary or use
+  real Pauli coefficients (`generate_evolution_operator`, `sign_controlled` and the temporary
+  `to_pauli_strings` bridge) require a Hermitian term and raise `ValueError` otherwise.  See the
+  `BaseTerm` docstring for how to add a term type.
 
 ### Original Implementation (Deprecated)
 

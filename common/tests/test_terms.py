@@ -22,6 +22,7 @@ from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from .term_helpers import FakeNonHermitianTerm
 
 
 # Maps each term class to a function that returns a list of at least two terms that differ from
@@ -32,6 +33,12 @@ TERM_EXAMPLES = {
         SinglePauliTerm("XZI", -0.5),
         SinglePauliTerm("IYY", 0.5),
         SinglePauliTerm("III", 0.25),
+    ],
+    # Test-only, so that the contract's checks for non-Hermitian terms run.
+    FakeNonHermitianTerm: lambda: [
+        FakeNonHermitianTerm("XZI", 0.5j),
+        FakeNonHermitianTerm("XZI", 0.5 + 0.5j),
+        FakeNonHermitianTerm("IYY", 0.5j),
     ],
 }
 
@@ -116,22 +123,51 @@ class TestTermContract:
         for term in make_examples():
             num_qubits = term.num_qubits()
             assert isinstance(num_qubits, int) and num_qubits >= 1
+            assert isinstance(str(term), str) and str(term)
+            assert isinstance(repr(term), str) and repr(term)
+            assert isinstance(term.is_hermitian(), bool)
+
+    def test_to_pauli_strings(self, make_examples):
+        for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.to_pauli_strings()
+                continue
             pauli_strings = term.to_pauli_strings()
             assert pauli_strings
             for pauli, coefficient in pauli_strings.items():
-                assert isinstance(pauli, PauliString) and pauli.num_qubits == num_qubits
+                assert isinstance(pauli, PauliString) and pauli.num_qubits == term.num_qubits()
                 assert isinstance(coefficient, numbers.Real)
-            assert isinstance(str(term), str) and str(term)
-            assert isinstance(repr(term), str) and repr(term)
 
-    def test_sign_controlled_adds_a_qubit(self, make_examples):
+    def test_hermitian_flag_matches_matrix(self, make_examples):
+        # Only a one-way check: a term that says it is Hermitian must have a Hermitian matrix.
         for term in make_examples():
+            if not term.is_hermitian():
+                continue
+            matrix = sum(coefficient * pauli_string_to_matrix(pauli.to_dense())
+                         for pauli, coefficient in term.to_pauli_strings().items())
+            np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-12)
+
+    # Evolution operators and sign-controlled terms need a Hermitian term (see `BaseTerm`), so
+    # the tests below check them for the Hermitian examples and check that the others raise.
+
+    def test_sign_controlled(self, make_examples):
+        for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.sign_controlled()
+                continue
             signed = term.sign_controlled()
             assert isinstance(signed, BaseTerm)
             assert signed.num_qubits() == term.num_qubits() + 1
+            assert signed.is_hermitian()
 
     def test_evolution_operator(self, make_examples):
         for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.generate_evolution_operator(0.3, 1.1)
+                continue
             n = term.num_qubits()
             op = term.generate_evolution_operator(0.3, 1.1)
             registers = {register.name: register for register in op.signature}
@@ -144,12 +180,20 @@ class TestTermContract:
 
     def test_adjoint_evolution_operator(self, make_examples):
         for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.generate_evolution_operator(0.3, 1.1, is_adjoint=True)
+                continue
             unitary = term.generate_evolution_operator(0.3, 1.1).tensor_contract()
             adjoint = term.generate_evolution_operator(0.3, 1.1, is_adjoint=True).tensor_contract()
             np.testing.assert_allclose(adjoint, unitary.conj().T, atol=1e-10)
 
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
+            if not term.is_hermitian():
+                with pytest.raises(ValueError):
+                    term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,))
+                continue
             n = term.num_qubits()
             op = term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,))
             registers = {register.name: register for register in op.signature}
@@ -212,6 +256,10 @@ class TestSinglePauliTerm:
         assert term.to_pauli_strings() == {PauliString.from_dense("XIZ"): -0.25}
         assert repr(term) == "SinglePauliTerm(XIZ, -0.25)"
         assert "XIZ" in str(term)
+
+    def test_is_hermitian(self):
+        assert SinglePauliTerm("XIZ", -0.25).is_hermitian()
+        assert SinglePauliTerm((), 2.0, num_qubits=3).is_hermitian()
 
     def test_sign_controlled(self):
         assert SinglePauliTerm("XIZ", -0.25).sign_controlled() == SinglePauliTerm("ZXIZ", 0.25)

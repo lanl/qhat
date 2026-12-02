@@ -23,11 +23,15 @@ class BaseTerm(ABC):
           -- terms built separately from the same values are equal and hash the same, different
              terms are not equal, and terms work as set members and dict keys;
           -- attributes cannot be reassigned or added;
-          -- `num_qubits`, `to_pauli_strings`, `str` and `repr` return sensible values;
-          -- `sign_controlled` returns a term with one more qubit;
-          -- `generate_evolution_operator` returns a bloq with a `q` register of `num_qubits()`
-             qubits, a `control_phase`, a unitary matrix, an adjoint that is the conjugate
-             transpose, and a `ctrl` register when controlled.
+          -- `num_qubits`, `is_hermitian`, `str` and `repr` return sensible values, and a term
+             that says it is Hermitian has a Hermitian matrix;
+          -- for a Hermitian term, `sign_controlled` returns a Hermitian term with one more qubit;
+          -- for a Hermitian term, `generate_evolution_operator` returns a bloq with a `q`
+             register of `num_qubits()` qubits, a `control_phase`, a unitary matrix, an adjoint
+             that is the conjugate transpose, and a `ctrl` register when controlled;
+          -- for a Hermitian term, `to_pauli_strings` has real coefficients;
+          -- for a non-Hermitian term, `sign_controlled`, `generate_evolution_operator` and
+             `to_pauli_strings` raise ValueError.
        `test_every_term_class_is_registered` fails if a term class under `common/terms/` has no
        entry.
     -- Put tests for behavior specific to your class in its own class in that file, like
@@ -55,6 +59,10 @@ class BaseTerm(ABC):
         The bloq has a `q` register of `num_qubits()` qubits and, if `ctrl_values` is not empty, a
         `ctrl` register (see `common/controls.py`). `Trotterization` also needs the bloq to have
         a `control_phase` attribute, and to support `tensor_contract()`.
+
+        In order to generate a unitary time-evolution operator (which is what this method is
+        assumed to do), the term itself must be Hermitian.  Therefore this method should raise
+        ValueError for non-Hermitian terms.
         """
         pass
 
@@ -90,15 +98,40 @@ class BaseTerm(ABC):
         For U = exp(-i T t / hbar), an exact continuous-time choice is R = T / 2.  For an
         approximated circuit (such as a product formula), construct V so that its implemented
         circuit satisfies V**2 = U.
+
+        The derivation above needs T (and therefore R) to be Hermitian: exp(+i R t / hbar) = V†
+        only holds for Hermitian R.  Therefore this method should raise ValueError for
+        non-Hermitian terms.  The returned term -Z_c ⊗ R is then also Hermitian.
         """
         pass
 
     @abstractmethod
     def to_pauli_strings(self) -> dict[PauliString, float]:
+        """The term as {Pauli string: real coefficient}.
+
+        The coefficients are only all real for a Hermitian term, so this method should raise
+        ValueError for non-Hermitian terms.  (A non-Hermitian term can be part of a Hermitian
+        Hamiltonian, but only the Hamiltonian's summed coefficients are then real.)
+        """
         # TODO: This is a temporary bridge method to be removed once Pauli-based analyses
         #       (eigenvalue bounds, nested-commutator bounds, etc) are updated to use the term
         #       interface.
         pass
+
+    @abstractmethod
+    def is_hermitian(self) -> bool:
+        """
+        Is this term Hermitian (T = T†, aka self-adjoint)?
+
+        For many term types, this will be hard-coded.  But it is implemented as a function for term
+        types where it could be Hermitian or not depending on parameter values.
+        """
+        pass
+    # For future development:
+    # -- I think is_real_scaled_self_inverse will be needed for qDRIFT: the term is an involutive
+    #    (V = V⁻¹, aka self-inverse) operator multiplied by a real, non-zero constant (c ∈ ℝ, c ≠
+    #    0); T = c V.
+    # -- I think is_unitary will be needed for LCU: the term is unitary (T† = T⁻¹).
 
     @abstractmethod
     def __str__(self) -> str:

@@ -132,7 +132,10 @@ functions, whichever is called last takes precedence.
 
 This script can use Hamiltonians from a variety of sources.  Since each format is slightly
 different, your own format may not currently be readable without help from the developers to add an
-appropriate reader.  Trying to load more than one Hamiltonian will generate an error.  We currently
+appropriate reader.  Trying to load more than one Hamiltonian will generate an error.  The
+Hamiltonian as a whole is assumed to be Hermitian; the readers check their inputs, and the
+Hamiltonian class does not re-check.  A Hamiltonian is stored as a sum of terms, and Trotterization
+and the Pauli-string analyses currently require each individual term to be Hermitian.  We currently
 support the following inputs source:
 
 - **Second-quantization Hamiltonians**: Second-quantized Hamiltonians can be loaded from HDF5, NumPy, or

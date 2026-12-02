@@ -14,7 +14,7 @@ from qualtran.cirq_interop.t_complexity_protocol import t_complexity
 
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
-from .term_helpers import single_pauli_terms as _terms
+from .term_helpers import FakeNonHermitianTerm, single_pauli_terms as _terms
 from qhat.common.trotter_flattened import (
     Trotterization,
     build_ramped_trotterized_unitary,
@@ -118,7 +118,7 @@ class TestExpansion:
 
     def test_empty_terms_raises_error(self):
         """Test that zero terms raises error."""
-        with pytest.raises(ValueError, match="at least one Pauli term"):
+        with pytest.raises(ValueError, match="at least one term"):
             expand_ramped_trotterization(0, [1.0], 1)
 
     def test_zero_steps_raises_error(self):
@@ -219,9 +219,22 @@ class TestInstantiation:
 
     def test_different_length_strings_raise_error(self):
         """Test that different length strings raise error."""
-        with pytest.raises(ValueError, match="same length"):
+        with pytest.raises(ValueError, match="same number of qubits"):
             Trotterization(
                 hamiltonian_terms=_terms((("XI", 1.0), ("XYZ", 1.0))),
+                coefficients=(1.0,),
+                time=1.0,
+                num_steps=1
+            )
+
+    def test_non_hermitian_term_raises_error(self):
+        """Test that a non-Hermitian term raises error, even when the terms sum to a Hermitian
+        operator."""
+        with pytest.raises(ValueError, match="must be Hermitian"):
+            Trotterization(
+                hamiltonian_terms=(SinglePauliTerm("XI", 1.0),
+                                   FakeNonHermitianTerm("ZZ", 0.5j),
+                                   FakeNonHermitianTerm("ZZ", -0.5j)),
                 coefficients=(1.0,),
                 time=1.0,
                 num_steps=1
