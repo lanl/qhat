@@ -376,15 +376,19 @@ def _verify_and_construct_second_quantization(config_hamiltonian, f0, f1, f2, bs
 
 def load_hdf5(config_hamiltonian: HamiltonianConfiguration):
     filename = config_hamiltonian.filename
+    integral = config_hamiltonian.integral_convention
     logger.info(f"Loading second-quantization Hamiltonian from HDF5 file \"{filename}\".")
-    logger.info(f"Ignoring integral_convention field and using default (openfermion).")
+    logger.info(f"Using integral_convention field '{integral}'")
     data = h5py.File(filename)
     f0 = 0      # Currently don't support constant terms in HDF5
-    f1 = data["1e"]
-    f2 = data["2e"]
+    dset1 = _get_any_of(data, ["one_body_integrals", "1e"])
+    dset2 = _get_any_of(data, ["two_body_integrals", "2e"])
+    # convert HDF5 datasets to numpy arrays
+    f1 = np.array(dset1, dtype='float64')
+    f2 = np.array(dset2, dtype='float64')
     bs = None   # Currently don't support bosons in HDF5
     fb = None   # Currently don't support bosons in HDF5
-    return _verify_and_construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb)
+    return _verify_and_construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
 
 # -------------------------------------------------------------------------------------------------
 
