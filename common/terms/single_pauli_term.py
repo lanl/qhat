@@ -1,6 +1,7 @@
 from typing import Optional, Tuple
 
 import attrs
+import numpy as np
 
 from qhat.common import controls
 from qhat.common.hermiticity import require_real_scalar
@@ -46,10 +47,11 @@ class SinglePauliTerm(BaseTerm):
         from qhat.analysis.matrix_operations import PAULI_MATRICES
         dense_str = self.pauli_string.to_dense()
         result = self.coefficient * PAULI_MATRICES[dense_str[0]]
-        # TODO: Is sequential Kronecker products actually the most efficient way to build this
-        #       matrix?  It feels like there's probably a more efficient way to do this, especially
-        #       one that eliminates the need for all of the intermediate matrices built along the
-        #       way.
+        # Sequential Kronecker products build intermediate matrices, but each is a quarter the size
+        # of the next, so together they add only about 1/3 to the cost of the final 2^n x 2^n
+        # matrix, which dominates anyway.  A Pauli string has one nonzero per row, so a bit-mask
+        # construction could avoid the intermediates, but it is not worth the added complexity
+        # unless profiling shows this is a hot spot.
         for char in dense_str[1:]:
             result = np.kron(result, PAULI_MATRICES[char])
         return result
