@@ -4,7 +4,6 @@ from qhat.analysis.config_types import AnalysisConfiguration
 from qhat.analysis.error_analysis import error_analysis
 from qhat.analysis.matrix_eigendecomposition import (
     compute_unitary_matrix,
-    compute_exact_matrix,
     output_unitary_matrix,
     save_requested_operator_outputs
 )
@@ -116,7 +115,7 @@ def analyze_algorithm(
     exact_op = None
     if exact_op_needed:
         logger.info("Constructing the exact energy-shifted Hamiltonian matrix")
-        exact_matrix = compute_exact_matrix(exact_hamiltonian, config_analysis.matrix_memory_threshold_gb)
+        exact_matrix = exact_hamiltonian.to_dense_matrix()
         logger.verbose("Created exact matrix")
         logger.info(f"Constructing the exact operator(t = {timestep}, ΔE = {energy_shift})")
         exact_op = OperatorRepresentation(

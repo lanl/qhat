@@ -266,10 +266,6 @@ class AnalysisConfiguration(ConfigurationBase):
         # Do numerical simulation with the provided starting state(s)
         # -- numerical_simulation_inputs: using the constructed algorithm
         self.numerical_simulation_inputs = None
-        # Memory threshold above which dense matrices are no longer generated
-        # - Switch to matrix-free representation, which disables some features such as saving
-        #   matrices or eigendecompositions
-        self.matrix_memory_threshold_gb = 16.0
         # Compute error based on eigenvalues
         self.enable_eigenvalue_errors = False
         # Compute error based on matrix norm(s)
@@ -387,7 +383,6 @@ class AnalysisConfiguration(ConfigurationBase):
         self.save_if_present(table, "algorithm_precision")
         self.save_if_present(table, "algorithm_matrix_output_file")
         self.save_if_present(table, "numerical_simulation_inputs")
-        self.save_if_present(table, "matrix_memory_threshold_gb")
         self.save_if_present(table, "enable_eigenvalue_errors")
         self.save_if_present(table, "error_matrix_norms")
         self.save_if_present(table, "error_state_inputs")

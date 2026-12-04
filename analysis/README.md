@@ -132,7 +132,10 @@ functions, whichever is called last takes precedence.
 
 This script can use Hamiltonians from a variety of sources.  Since each format is slightly
 different, your own format may not currently be readable without help from the developers to add an
-appropriate reader.  Trying to load more than one Hamiltonian will generate an error.  We currently
+appropriate reader.  Trying to load more than one Hamiltonian will generate an error.  The
+Hamiltonian as a whole is assumed to be Hermitian; the readers check their inputs, and the
+Hamiltonian class does not re-check.  A Hamiltonian is stored as a sum of terms, and Trotterization
+and the Pauli-string analyses currently require each individual term to be Hermitian.  We currently
 support the following inputs source:
 
 - **Second-quantization Hamiltonians**: Second-quantized Hamiltonians can be loaded from HDF5, NumPy, or
@@ -229,9 +232,9 @@ supports
   - `trotter_implementation`: (Optional) Choose between two Trotter implementations:
     - `"flattened"` (default, recommended): Flattened QHAT implementation with flat expansion and
       optional term combining. Term combining reduces operation count (benefit varies by
-      Hamiltonian).  Uses `CommutingPauliStringEvolution` internally, enabling future grouping of
-      commuting terms.  This implementation has comprehensive test coverage (57 tests) and is
-      recommended for all use cases.
+      Hamiltonian).  Evolves each Hamiltonian term with the bloq from its
+      `generate_evolution_operator`, so the terms can be of different types.  This implementation
+      has comprehensive test coverage and is recommended for all use cases.
     - `"original"` (**deprecated**; will be removed in a future release): Original QHAT
       implementation with nested bloq structure (RampedTrotterizedUnitary → RampedTrotterStep →
       TrotterRamp), superseded by `"flattened"`. Selecting it logs a deprecation warning. To
@@ -410,9 +413,10 @@ analysis.save_operator_to_file(
 - **Only feasible for small systems**
 - Output contains eigenvalues and eigenvectors
 
-**Note**: For large systems, the exact matrix computation creates a matrix-free LinearOperator
-that can be used with scipy sparse eigensolvers, but cannot be directly saved to a file. The
-analysis will skip file output and note this in the results.
+**Note**: The exact matrix is always a dense 2^Q x 2^Q complex matrix (built by
+`Hamiltonian.to_dense_matrix`), which needs 16 * 4^Q bytes of memory (about 16 GB for 15 qubits).
+Nothing checks the size first, so a system too large for memory fails when the matrix is
+allocated.  A matrix-free alternative for larger systems is future work.
 
 #### Error Analysis
 
@@ -440,19 +444,17 @@ analysis will skip file output and note this in the results.
     - **Spectral norm**: Worst-case effect on any quantum state, physically meaningful
       - ||H_exact - H_approx||_2 = largest singular value
       - More expensive to compute, especially for large systems
-    - **For large systems**: Uses matrix-free computation
-      - Frobenius: Requires 2^Q matrix-vector products
-      - Spectral: Uses power iteration (can take longer)
-      - Progress warnings displayed during computation
+    - **Dense matrices**: Both norms are computed from the dense matrices, so this is only
+      feasible for small systems
     - **Best for**: Physical bounds on algorithm error
 
   - **`error_state_inputs`**: State files for state-dependent errors (default: None, disabled)
     - Single filename (string): `"ground_state.npy"`
     - Multiple filenames (list): `["state1.npy", "state2.npy"]`
     - Compares: ||H_exact|ψ⟩ - H_approx|ψ⟩||
-    - **Best-scaling error metric** for large systems
-      - Only requires O(2^Q) memory (state vectors), not O(2^(2Q)) (matrices)
-      - Fast: just applies operators to states
+    - Cheaper than the matrix norms (applies the operators to states instead of forming
+      differences of matrices), but it still starts from the dense matrices, so it is only
+      feasible for small systems
     - **Best for**: Error on specific physically relevant states
 
   **Output file**: `error_analysis.npz` containing all computed error metrics
@@ -486,7 +488,7 @@ analysis will skip file output and note this in the results.
   - **Eigenvalue errors**: Use when you want to validate eigenvalues computed in the
     eigendecomposition
   - **Matrix norm errors**: Use for physical bounds, but expensive for large systems
-  - **State errors**: Use for specific physically relevant states, scales best
+  - **State errors**: Use for specific physically relevant states, cheaper than the matrix norms
 
 #### Numerical Simulation (Approximate)
 

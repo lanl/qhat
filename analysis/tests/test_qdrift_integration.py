@@ -15,16 +15,17 @@ import pytest
 
 from qhat.analysis.algorithm import build_algorithm
 from qhat.analysis.config_types import AlgorithmConfiguration, UnitaryConfiguration
-from qhat.analysis.hamiltonian import Hamiltonian, LinearCombinationOfPauliStrings
+from qhat.analysis.hamiltonian import Hamiltonian
 from qhat.analysis.unitary import encode_as_unitary, encode_qdrift
 from qhat.common.qdrift import QDrift
+from qhat.common.terms.single_pauli_term import SinglePauliTerm
 
 
 def _small_hamiltonian():
     """A 2-qubit Hamiltonian with no pySCF/molecule generation required."""
     data = {"ZI": 0.7, "XX": 0.2, "YY": -0.1}
-    lcps = LinearCombinationOfPauliStrings(num_qubits=2, dense=data)
-    return Hamiltonian(lcps)
+    terms = [SinglePauliTerm(pstr, coeff) for pstr, coeff in data.items()]
+    return Hamiltonian(terms, num_qubits=2)
 
 
 # =============================================================================

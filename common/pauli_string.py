@@ -5,11 +5,23 @@ from dataclasses import dataclass
 from numbers import Integral
 from typing import TypeAlias
 
+import numpy as np
+
 
 SparsePauli: TypeAlias = tuple[tuple[int, str], ...]
 SparsePauliInput: TypeAlias = Mapping[int, str] | Iterable[tuple[int, str]]
 
 _VALID_OPERATORS = frozenset("IXYZ")
+
+# The 2x2 matrix of each single-qubit operator.  Read-only because they are shared.
+PAULI_MATRICES = {
+    'I': np.array([[1, 0], [0, 1]], dtype=complex),
+    'X': np.array([[0, 1], [1, 0]], dtype=complex),
+    'Y': np.array([[0, -1j], [1j, 0]], dtype=complex),
+    'Z': np.array([[1, 0], [0, -1]], dtype=complex),
+}
+for _matrix in PAULI_MATRICES.values():
+    _matrix.flags.writeable = False
 
 
 def _validate_num_qubits(num_qubits: int) -> int:
@@ -71,6 +83,8 @@ class PauliString:
     """
 
     num_qubits: int
+    # Note that _operators is canonicalized in __post_init__ so the same Pauli string created using
+    # different input formats or orders always yields PauliString objects that hash the same.
     _operators: SparsePauli
 
     def __post_init__(self) -> None:

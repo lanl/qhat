@@ -16,7 +16,6 @@ import datetime
 
 from qhat.analysis.config_types import AnalysisConfiguration
 from qhat.analysis.file_io import save_matrix, save_eigendecomposition
-from qhat.analysis.matrix_operations import compute_unitarity_error
 
 logger = logging.getLogger(__name__)
 
@@ -55,36 +54,30 @@ def compute_unitary_matrix(bloq):
         raise
 
 # -------------------------------------------------------------------------------------------------
+# Matrix validation
+# -------------------------------------------------------------------------------------------------
 
-def compute_exact_matrix(hamiltonian, matrix_memory_threshold_gb):
+def compute_unitarity_error(matrix):
     """
-    Compute the exact matrix representation of the Hamiltonian.
+    Compute the Frobenius norm deviation from unitarity.
 
-    This computes the Hamiltonian matrix without any approximations (no Trotter,
-    no double-factorization). The choice between dense and sparse/matrix-free
-    representation is based on the memory threshold in matrix_memory_threshold_gb.
+    For a unitary matrix U, U†U = I. This function computes ||U†U - I||_F
+    to measure how far the matrix deviates from being unitary.
 
     Parameters:
-        hamiltonian: The Hamiltonian object
-        matrix_memory_threshold_gb: memory threshold (in GB) for dense matrices
+        matrix: numpy array (2D complex matrix)
 
     Returns:
-        Dense numpy array (small systems) or PauliStringOperator (large systems)
+        float: Frobenius norm ||U†U - I||_F
 
-    Raises:
-        Exception: If matrix computation fails
+    Example:
+        >>> U = np.eye(2, dtype=complex)  # Identity is unitary
+        >>> compute_unitarity_error(U)
+        0.0
     """
-    if hamiltonian is None:
-            raise ValueError("Exact matrix/eigendecomposition computation requires "
-                             "exact_hamiltonian parameter.")
-    try:
-        return hamiltonian.to_matrix(memory_threshold_gb=matrix_memory_threshold_gb)
-    except Exception as e:
-        logger.info(
-            f"ERROR: Failed to compute exact Hamiltonian matrix: {e}\n"
-            "This may indicate an issue with the Hamiltonian representation."
-        )
-        raise
+    identity = np.eye(matrix.shape[0])
+    U_dag_U = matrix.conj().T @ matrix
+    return np.linalg.norm(U_dag_U - identity, ord='fro')
 
 # -------------------------------------------------------------------------------------------------
 # Matrix output

@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Dict, Optional, Set, Tuple
 
 import attrs
 import numpy as np
-from scipy.linalg import expm
 
 from numpy.typing import NDArray
 from qualtran import Bloq, BloqBuilder, CtrlSpec, QBit, Register, Side, Signature, Soquet, SoquetT
@@ -28,7 +27,7 @@ from qualtran.resource_counting import QubitCount
 
 from qhat.common import controls
 from qhat.common.hermiticity import require_real_scalar
-from qhat.common.pauli_utils import validate_pauli_string
+from qhat.common.pauli_utils import pauli_string_to_matrix, validate_pauli_string
 
 if TYPE_CHECKING:
     import cirq
@@ -68,7 +67,8 @@ class PauliStringEvolution(Bloq):
     Attributes:
         pauli_string: String of Pauli operators, e.g., "IXXYIIZ". Each character must be
             one of 'I', 'X', 'Y', or 'Z'.
-        coefficient: Scalar coefficient multiplying the Pauli string in the Hamiltonian.
+        coefficient: Real scalar coefficient multiplying the Pauli string in the Hamiltonian.  It
+            must be real so that the term is Hermitian and U is unitary.
         time: Evolution time parameter.
         hbar: Reduced Planck constant (default 1.0 for natural units).
         is_adjoint: If True, the operator is U^dagger = exp(+i * coefficient * PauliString * time
@@ -132,31 +132,17 @@ class PauliStringEvolution(Bloq):
         """Number of qubits the operator acts on."""
         return len(self.pauli_string)
 
-    def _get_pauli_matrix(self) -> np.ndarray:
-        """Get the matrix representation of the Pauli string."""
-        # Build up the full Pauli matrix via tensor products
-        pauli_matrices = {
-            'I': np.array([[1, 0], [0, 1]], dtype=complex),
-            'X': np.array([[0, 1], [1, 0]], dtype=complex),
-            'Y': np.array([[0, -1j], [1j, 0]], dtype=complex),
-            'Z': np.array([[1, 0], [0, -1]], dtype=complex),
-        }
-
-        result = pauli_matrices[self.pauli_string[0]]
-        for char in self.pauli_string[1:]:
-            result = np.kron(result, pauli_matrices[char])
-
-        return result
-
     def _compute_unitary_matrix(self) -> np.ndarray:
         """Compute the unitary matrix for this Pauli string evolution."""
         # Build the Pauli string matrix
-        P = self._get_pauli_matrix()
+        P = pauli_string_to_matrix(self.pauli_string)
 
         # Compute the evolution operator: exp(-i * coefficient * P * time / hbar), conjugate
-        # transposed for the adjoint
-        angle = -1j * self.coefficient * self.time / self.hbar
-        U = expm(angle * P)
+        # transposed for the adjoint.  A Pauli string squares to the identity, so the exponential
+        # series collapses to cos(theta) I - i sin(theta) P, which avoids a dense matrix
+        # exponential.
+        theta = self.coefficient * self.time / self.hbar
+        U = np.cos(theta) * np.eye(P.shape[0]) - 1j * np.sin(theta) * P
 
         U = U.conj().T if self.is_adjoint else U
         if self.omit_control_phase:
@@ -386,12 +372,11 @@ class PauliStringEvolution(Bloq):
 
     def my_static_costs(self, cost_key: 'CostKey'):
         """`QubitCount` without decomposing: qubits + controls + AND ancillas (if any), + 1 for the
-        "ancilla" rotation method (unless the string is all identities)."""
+        "ancilla" rotation method."""
         if isinstance(cost_key, QubitCount):
             return controls.peak_qubits(
                 self.num_qubits, self.ctrl_values, self.multi_control_method,
-                controls.num_rotation_ancillas(self.ctrl_values, self.controlled_rotation_method,
-                                               bool(self._active_qubits)))
+                controls.num_rotation_ancillas(self.ctrl_values, self.controlled_rotation_method))
         return NotImplemented
 
     def get_ctrl_system(
