@@ -180,6 +180,13 @@ use this value exactly (`exact=True`) or only use it if the automatic bound esti
 constraint than the bound provided here (`exact=False`).  The last call to each function takes
 precedence over prior calls to the same function.
 
+The automatic estimate comes from `Hamiltonian.compute_spectrum_bounds()`.  It combines like terms,
+separates the identity coefficient `c`, and uses each term's spectral midpoint and half-width to
+bound every eigenvalue by `[c + M - W, c + M + W]`, where M and W are the sums of the midpoints and
+half-widths.  This is never wider than the interval `[c - K, c + K]` from the sum K of the terms'
+spectral norms, which is only written to the verbose log; the two are equal for a Hamiltonian of
+Pauli strings.  Every term must be Hermitian, or a `ValueError` is raised.
+
 Hamiltonians loaded in second-quantization format can use different fermion-to-qubit and/or
 boson-to-qubit transformations. These transformations must be specified as optional parameters
 when calling `load_second_quantization()`. The available parameters are:

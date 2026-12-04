@@ -1,8 +1,9 @@
 from abc import ABC, abstractmethod
-from typing import Tuple
+from typing import Optional, Tuple
 
 from qhat.common import controls
 from qhat.common.pauli_string import PauliString
+from qhat.common.terms.spectral_data import SpectralData
 
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
@@ -18,7 +19,8 @@ class BaseTerm(ABC):
        term classes.
     -- Register it in `TERM_EXAMPLES` in `common/tests/test_terms.py`: add an entry that maps the
        class to a function returning a list of at least two different terms (the function is
-       called several times, and separately built terms must compare equal).  That runs the
+       called several times, and separately built terms must compare equal; it takes keyword
+       arguments and passes them to each constructor).  That runs the
        generic tests in `TestTermContract` on your class, which check that:
           -- terms built separately from the same values are equal and hash the same, different
              terms are not equal, and terms work as set members and dict keys;
@@ -32,7 +34,16 @@ class BaseTerm(ABC):
              that is the conjugate transpose, and a `ctrl` register when controlled;
           -- for a Hermitian term, `to_pauli_strings` has real coefficients;
           -- for a non-Hermitian term, `sign_controlled`, `generate_evolution_operator` and
-             `to_pauli_strings` raise ValueError.
+             `to_pauli_strings` raise ValueError;
+          -- for a Hermitian term, the spectral norm, midpoint and half-width match a dense
+             eigenvalue computation and satisfy norm = |midpoint| + half-width; for a
+             non-Hermitian term, the midpoint and half-width raise ValueError;
+          -- a term built with `with_spectral_data=False` gives the same values on demand and
+             compares and hashes equal to one built by default.
+    -- Spectral data (see "Spectral data" below): implement `compute_spectral_data`, add a field
+       `_spectral_data` that is excluded from equality, hashing and the repr, accept a
+       `with_spectral_data` argument in the constructor, and return the field from
+       `_stored_spectral_data`.  `SinglePauliTerm` is the model.
        `test_every_term_class_is_registered` fails if a term class under `common/terms/` has no
        entry.
     -- Put tests for behavior specific to your class in its own class in that file, like
@@ -154,6 +165,88 @@ class BaseTerm(ABC):
     #    (V = V⁻¹, aka self-inverse) operator multiplied by a real, non-zero constant (c ∈ ℝ, c ≠
     #    0); T = c V.
     # -- I think is_unitary will be needed for LCU: the term is unitary (T† = T⁻¹).
+
+    # ---------------------------------------------------------------------------------------------
+    # Spectral data
+    #
+    # Each term can report its spectral norm, midpoint and half-width (see `SpectralData`).  A
+    # term stores them when it is built, unless its constructor was told to skip the computation
+    # (so that code building many temporary terms can do so cheaply).  A value that is not stored
+    # is computed on demand and is not cached, because terms are immutable.  The stored data is
+    # derived from the term's other fields, so it must not take part in equality or hashing.
+
+    @abstractmethod
+    def compute_spectral_data(self) -> SpectralData:
+        """Compute the spectral data of this term from scratch.
+
+        This is the one per-type computation, used both when the term is built and when a value is
+        requested but not stored.  For a Hermitian term, return `SpectralData.hermitian(...)`,
+        which makes norm = |midpoint| + half-width true by construction.  For a non-Hermitian term,
+        return `SpectralData.non_hermitian(largest singular value)`, or raise ValueError if the
+        type cannot compute it.
+        """
+        pass
+
+    @abstractmethod
+    def _stored_spectral_data(self) -> Optional[SpectralData]:
+        """The spectral data stored at construction, or None if the computation was skipped."""
+        pass
+
+    def spectral_data(self) -> SpectralData:
+        """The stored spectral data if present, else freshly computed (and not cached)."""
+        data = self._stored_spectral_data()
+        return self.compute_spectral_data() if data is None else data
+
+    def spectral_norm(self) -> float:
+        """The spectral norm (largest singular value; for a Hermitian term, the largest absolute
+        eigenvalue)."""
+        return self.spectral_data().norm
+
+    def spectral_midpoint(self) -> float:
+        """Half the sum of the largest and smallest eigenvalues.  Raises ValueError if the term
+        is not Hermitian, because the eigenvalues are then complex and this is undefined."""
+        self._require_hermitian_for_spectrum("midpoint")
+        return self.spectral_data().midpoint
+
+    def spectral_half_width(self) -> float:
+        """Half the difference of the largest and smallest eigenvalues.  Raises ValueError if the
+        term is not Hermitian, because the eigenvalues are then complex and this is undefined."""
+        self._require_hermitian_for_spectrum("half-width")
+        return self.spectral_data().half_width
+
+    def spectral_data_is_exact(self) -> bool:
+        """True if the spectral data are the true values, False if they are an enclosure."""
+        return self.spectral_data().exact
+
+    def _require_hermitian_for_spectrum(self, name: str) -> None:
+        # Decide on Hermiticity here, rather than inferring it from the data, so that a
+        # non-Hermitian term can never return a number for these.
+        if not self.is_hermitian():
+            raise ValueError(
+                f"The spectral {name} of {self!r} is undefined because the term is not Hermitian.")
+
+    # ---------------------------------------------------------------------------------------------
+    # Combining like terms (NOT YET DESIGNED; there is deliberately no interface here yet)
+    #
+    # Terms such as +P and -P that are multiples of the same operator can be replaced by a single
+    # term.  Several places in the code do this or special-case the identity, each in its own way,
+    # and a general term-combining interface should be designed once, by reviewing all of them and
+    # all the term types:
+    #   -- `Hamiltonian.from_pauli_strings` merges duplicate Pauli strings at construction.  Other
+    #      constructors, including `Hamiltonian(...)` itself, do not combine anything.
+    #   -- `Hamiltonian.to_pauli_strings` (a temporary bridge) sums coefficients per string.
+    #   -- `Hamiltonian.shift_energy` finds the identity term (a SinglePauliTerm with the empty
+    #      string), adds to its coefficient, and drops the term if the shift cancels it.
+    #   -- `Hamiltonian.compute_spectrum_bounds` merges SinglePauliTerms with the same string and
+    #      separates the identity, both by checking for SinglePauliTerm.  Other term types are
+    #      not combined.  For a Hamiltonian built by `from_pauli_strings` this repeats work that
+    #      was already done.
+    #   -- `Trotterization` (`combine_terms`, in `common/trotter_flattened.py`) merges *adjacent*
+    #      identical terms in the expanded step sequence.  That depends on the order of terms,
+    #      unlike combining like terms in a Hamiltonian.
+    # Open questions: should combining happen once, in the `Hamiltonian` constructor?  Is the
+    # identity a distinct term type?  May combining change the term order used by Trotterization?
+    # Can terms of different types combine (e.g. two diagonal operators)?
 
     @abstractmethod
     def __str__(self) -> str:

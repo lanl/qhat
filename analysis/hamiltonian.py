@@ -79,7 +79,9 @@ class Hamiltonian:
     overall Hamiltonian is assumed to be Hermitian.  However a detailed hermiticity check would be
     expensive, so the constraint is not guaranteed by this class -- only by the calling sites that
     build a Hamiltonian instance.  The `from_*` classmethods check their inputs; code that calls
-    the constructor directly is responsible for passing terms whose sum is Hermitian.
+    the constructor directly is responsible for passing terms whose sum is Hermitian.  Some methods
+    (such as `compute_spectrum_bounds`) additionally need every individual term to be Hermitian and
+    raise ValueError otherwise.
     """
     def __init__(self, terms, num_qubits, core_operator=None):
         """
@@ -138,6 +140,8 @@ class Hamiltonian:
         #       but is overly restrictive.  However, since this is a temporary bridge method we
         #       ignore that.  I hope to resolve all usage of to_pauli_strings and remove this
         #       bridge method before we ever add a non-Hermitian term type.
+        # -- Summing coefficients per string here is also a form of term combining; see the
+        #    "Combining like terms" note in `BaseTerm`.
         pauli_strings = {}
         for term in self._terms:
             term_dict = term.to_pauli_strings()
@@ -154,6 +158,8 @@ class Hamiltonian:
         # Update the identity term
         # TODO: This suggests that an identity term type would be useful, especially if we restrict
         #       all other term types to prevent them from being identity.
+        # TODO: See also the "Combining like terms" note in `BaseTerm`, which lists the places
+        #       that combine terms or special-case the identity.
         # TODO: Does this block suggest that terms need a way to check if we can add two of them
         #       together into a single term?  For example, two Pauli terms can be combined if they
         #       represent the same Pauli string.  Two diagonal operators can probably be trivially
@@ -226,18 +232,64 @@ class Hamiltonian:
     #       handle and what it needs, should choose between the dense and matrix-free versions;
     #       the Hamiltonian should not decide for it.
 
+    def compute_spectrum_bounds(self):
+        """
+        An interval (lo, hi) guaranteed to contain every eigenvalue of the Hamiltonian.
+
+        Write H = c I + sum_j H_j, where c collects every identity term and each H_j is a Hermitian
+        term.  With K = sum_j |H_j|, M = sum_j midpoint_j and W = sum_j half_width_j (spectral norm,
+        midpoint and half-width of each term), every eigenvalue lies in both
+            [c - K, c + K]   and   [c + M - W, c + M + W].
+        The second interval is never wider than the first, and equals it when every term has a
+        symmetric spectrum (such as a Pauli string), so the second is the one returned.  The first
+        is only logged, for comparison.  The identity coefficient c is not changed by the midpoint
+        shift: the shift is only used inside this computation.
+
+        Like Pauli terms are combined before summing, so +P and -P cancel instead of both adding
+        to K.  (Other term types are not combined yet.)
+        Raises ValueError if any term is not Hermitian.
+        """
+        # The midpoint and half-width are defined only for Hermitian terms, and the interval
+        # arithmetic assumes Hermitian terms, which Trotterization requires of every term anyway.
+        for term in self._terms:
+            if not term.is_hermitian():
+                raise ValueError(
+                    f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
+        # TODO: STOPGAP.  Combining like terms and separating the identity are both done here by
+        #       checking for SinglePauliTerm, and other term types are not combined (valid, but
+        #       looser if they contain terms that cancel).  The general design is not done yet;
+        #       see the "Combining like terms" note in `BaseTerm`, which lists every place that
+        #       combines terms.  A Hamiltonian from `from_pauli_strings` has already been
+        #       combined, so this repeats that work (cheaply, once per analysis).
+        identity_coefficient = 0.0
+        pauli_coefficients = {}
+        terms = []
+        for term in self._terms:
+            if not isinstance(term, SinglePauliTerm):
+                terms.append(term)
+            elif term.pauli_string.to_sparse() == ():
+                identity_coefficient += term.coefficient
+            else:
+                pauli_coefficients[term.pauli_string] = (
+                    pauli_coefficients.get(term.pauli_string, 0.0) + term.coefficient)
+        terms.extend(SinglePauliTerm(pstr, coeff) for pstr, coeff in pauli_coefficients.items())
+        K = sum(term.spectral_norm() for term in terms)
+        M = sum(term.spectral_midpoint() for term in terms)
+        W = sum(term.spectral_half_width() for term in terms)
+        logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
+        logger.verbose(f"-- energy shift = {identity_coefficient}")
+        # The norm interval always contains this one, so it is only logged.
+        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, {identity_coefficient + K}]")
+        lo = identity_coefficient + M - W
+        hi = identity_coefficient + M + W
+        logger.verbose(f"-- midpoint/half-width bounds = [{lo}, {hi}]")
+        return lo, hi
+
     def compute_initial_energy_bounds(
             self,
             config_hamiltonian: HamiltonianConfiguration):
-        # TODO: This is one of the uses of to_pauli_strings that we need to address in the future
         logger.info("Computing initial energy bounds.")
-        pauli_sum = {pstr.to_sparse() : coeff for pstr, coeff in self.to_pauli_strings().items()}
-        logger.verbose(f"-- number of Pauli strings = {len(pauli_sum)}")
-        energy_shift = pauli_sum.get(tuple(), 0.0) # identity term (may not exist in all formats)
-        dE = sum(abs(coefficient) for coefficient in pauli_sum.values()) - abs(energy_shift)
-        Elo0 = energy_shift - dE
-        Ehi0 = energy_shift + dE
-        logger.verbose(f"-- energy shift = {energy_shift}")
+        Elo0, Ehi0 = self.compute_spectrum_bounds()
         logger.verbose(f"-- computed bounds = [{Elo0}, {Ehi0})")
         EloU = value(config_hamiltonian.lower_bound, float('-inf'))
         EhiU = value(config_hamiltonian.upper_bound, float('inf'))
@@ -262,6 +314,8 @@ class Hamiltonian:
         pauli_terms = [SinglePauliTerm(ps, c, num_qubits) for ps, c in pauli_strings]
         # Different terms can have the same Pauli string (see above).  This washes out once
         # SinglePauliTerm canonicalizes to PauliString, so combine coefficients on that key.
+        # TODO: One of several places that combine terms; see the "Combining like terms" note in
+        #       `BaseTerm`.  `compute_spectrum_bounds` combines again, by design for now.
         combined = {}
         for term in pauli_terms:
             combined[term.pauli_string] = combined.get(term.pauli_string, 0.0) + term.coefficient

@@ -67,6 +67,10 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   real Pauli coefficients (`generate_evolution_operator`, `sign_controlled` and the temporary
   `to_pauli_strings` bridge) require a Hermitian term and raise `ValueError` otherwise.  See the
   `BaseTerm` docstring for how to add a term type.
+  Each term also reports its spectral norm, midpoint and half-width (`spectral_norm()`,
+  `spectral_midpoint()`, `spectral_half_width()`).  A term stores them when built unless its
+  constructor is given `with_spectral_data=False`, in which case they are computed on demand.  The
+  midpoint and half-width are undefined for a non-Hermitian term and raise `ValueError`.
 
 ### Original Implementation (Deprecated)
 
