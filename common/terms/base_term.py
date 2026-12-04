@@ -38,11 +38,11 @@ class BaseTerm(ABC):
           -- for a Hermitian term, the spectral norm, midpoint and half-width match a dense
              eigenvalue computation and satisfy norm = |midpoint| + half-width; for a
              non-Hermitian term, the midpoint and half-width raise ValueError;
-          -- a term built with `compute_spectral_data=False` gives the same values on demand and
+          -- a term built with `with_spectral_data=False` gives the same values on demand and
              compares and hashes equal to one built by default.
     -- Spectral data (see "Spectral data" below): implement `compute_spectral_data`, add a field
        `_spectral_data` that is excluded from equality, hashing and the repr, accept a
-       `compute_spectral_data` argument in the constructor, and return the field from
+       `with_spectral_data` argument in the constructor, and return the field from
        `_stored_spectral_data`.  `SinglePauliTerm` is the model.
        `test_every_term_class_is_registered` fails if a term class under `common/terms/` has no
        entry.
