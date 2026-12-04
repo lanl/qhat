@@ -79,7 +79,9 @@ class Hamiltonian:
     overall Hamiltonian is assumed to be Hermitian.  However a detailed hermiticity check would be
     expensive, so the constraint is not guaranteed by this class -- only by the calling sites that
     build a Hamiltonian instance.  The `from_*` classmethods check their inputs; code that calls
-    the constructor directly is responsible for passing terms whose sum is Hermitian.
+    the constructor directly is responsible for passing terms whose sum is Hermitian.  Some methods
+    (such as `compute_spectrum_bounds`) additionally need every individual term to be Hermitian and
+    raise ValueError otherwise.
     """
     def __init__(self, terms, num_qubits, core_operator=None):
         """
@@ -226,18 +228,67 @@ class Hamiltonian:
     #       handle and what it needs, should choose between the dense and matrix-free versions;
     #       the Hamiltonian should not decide for it.
 
+    def compute_spectrum_bounds(self):
+        """
+        An interval (lo, hi) guaranteed to contain every eigenvalue of the Hamiltonian.
+
+        Write H = c I + sum_j H_j, where c collects every identity term and each H_j is a Hermitian
+        term.  With K = sum_j |H_j|, M = sum_j midpoint_j and W = sum_j half_width_j (spectral norm,
+        midpoint and half-width of each term), every eigenvalue lies in both
+            [c - K, c + K]   and   [c + M - W, c + M + W].
+        The second interval is never wider than the first, and equals it when every term has a
+        symmetric spectrum (such as a Pauli string).  Both are logged; the narrower is returned.
+        The identity coefficient c is not changed by the midpoint shift: the shift is only used
+        inside this computation.
+
+        Like terms are combined before summing, so +P and -P cancel instead of both adding to K.
+        Raises ValueError if any term is not Hermitian.
+        """
+        # The midpoint and half-width are defined only for Hermitian terms, and the interval
+        # arithmetic assumes Hermitian terms, which Trotterization requires of every term anyway.
+        for term in self._terms:
+            if not term.is_hermitian():
+                raise ValueError(
+                    f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
+        # TODO: Identity is currently an ordinary SinglePauliTerm with the empty string, and
+        #       combining like terms is only implemented for Pauli strings.  Other term types
+        #       should supply their own combining rule; until then they are summed as they are
+        #       (valid, but looser if they contain terms that cancel).
+        identity_coefficient = 0.0
+        pauli_coefficients = {}
+        other_terms = []
+        for term in self._terms:
+            if not isinstance(term, SinglePauliTerm):
+                other_terms.append(term)
+            elif term.pauli_string.to_sparse() == ():
+                identity_coefficient += term.coefficient
+            else:
+                pauli_coefficients[term.pauli_string] = (
+                    pauli_coefficients.get(term.pauli_string, 0.0) + term.coefficient)
+        terms = [SinglePauliTerm(pstr, coeff) for pstr, coeff in pauli_coefficients.items()]
+        terms.extend(other_terms)
+        K = sum(term.spectral_norm() for term in terms)
+        M = sum(term.spectral_midpoint() for term in terms)
+        W = sum(term.spectral_half_width() for term in terms)
+        logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
+        logger.verbose(f"-- energy shift = {identity_coefficient}")
+        norm_interval = (identity_coefficient - K, identity_coefficient + K)
+        center_interval = (identity_coefficient + M - W, identity_coefficient + M + W)
+        logger.verbose(f"-- norm bounds = [{norm_interval[0]}, {norm_interval[1]}]")
+        logger.verbose(f"-- midpoint/half-width bounds = "
+                       f"[{center_interval[0]}, {center_interval[1]}]")
+        # Mathematically the second interval is inside the first.  Prefer the first on a tie, so
+        # that a Pauli-only Hamiltonian reproduces the norm bound exactly instead of up to
+        # rounding.
+        if center_interval[1] - center_interval[0] < norm_interval[1] - norm_interval[0]:
+            return center_interval
+        return norm_interval
+
     def compute_initial_energy_bounds(
             self,
             config_hamiltonian: HamiltonianConfiguration):
-        # TODO: This is one of the uses of to_pauli_strings that we need to address in the future
         logger.info("Computing initial energy bounds.")
-        pauli_sum = {pstr.to_sparse() : coeff for pstr, coeff in self.to_pauli_strings().items()}
-        logger.verbose(f"-- number of Pauli strings = {len(pauli_sum)}")
-        energy_shift = pauli_sum.get(tuple(), 0.0) # identity term (may not exist in all formats)
-        dE = sum(abs(coefficient) for coefficient in pauli_sum.values()) - abs(energy_shift)
-        Elo0 = energy_shift - dE
-        Ehi0 = energy_shift + dE
-        logger.verbose(f"-- energy shift = {energy_shift}")
+        Elo0, Ehi0 = self.compute_spectrum_bounds()
         logger.verbose(f"-- computed bounds = [{Elo0}, {Ehi0})")
         EloU = value(config_hamiltonian.lower_bound, float('-inf'))
         EhiU = value(config_hamiltonian.upper_bound, float('inf'))

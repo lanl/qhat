@@ -1,6 +1,8 @@
 import networkx as nx
 from collections import defaultdict
 
+from qhat.common.terms.single_pauli_term import SinglePauliTerm
+
 #TODO: The type of pauli_strings is a generator object; is it necessary for the output to also be a generator object,
 #  or is an explicit list fine?
 # Some of this stuff is a bit messy and different from the code I originally wrote since my own code had a Pauli Term class
@@ -44,12 +46,15 @@ def reorder_paulis(pauli_strings, ordering_method):
 
 def magnitude(terms):
     """
-    Sort by descending |coeff|
+    Sort by descending spectral norm of the term, which for a Pauli string is |coeff|
     """
 
+    # TODO: These (dense string, coefficient) pairs are rebuilt as terms only to ask for the
+    #       norm.  Once ordering works on terms directly, use the term's spectral_norm() without
+    #       the round trip.
     def key(t):
-        coeff = t[1]
-        return abs(coeff)
+        pauli_string, coeff = t
+        return SinglePauliTerm(pauli_string, coeff).spectral_norm()
 
     return dict(sorted(terms, key=key, reverse=True))
 

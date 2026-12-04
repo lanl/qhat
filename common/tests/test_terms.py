@@ -27,18 +27,22 @@ from .term_helpers import FakeNonHermitianTerm
 
 # Maps each term class to a function that returns a list of at least two terms that differ from
 # each other.  The function is called several times, and separately built terms must compare equal.
+# Its keyword arguments are passed on to every constructor (the tests use this to build the terms
+# with `with_spectral_data=False`).
 TERM_EXAMPLES = {
-    SinglePauliTerm: lambda: [
-        SinglePauliTerm("XZI", 0.5),
-        SinglePauliTerm("XZI", -0.5),
-        SinglePauliTerm("IYY", 0.5),
-        SinglePauliTerm("III", 0.25),
+    SinglePauliTerm: lambda **kw: [
+        SinglePauliTerm("XZI", 0.5, **kw),
+        SinglePauliTerm("XZI", -0.5, **kw),
+        SinglePauliTerm("IYY", 0.5, **kw),
+        SinglePauliTerm("IYY", -0.3, **kw),
+        SinglePauliTerm("III", 0.25, **kw),
+        SinglePauliTerm("III", -0.7, **kw),
     ],
     # Test-only, so that the contract's checks for non-Hermitian terms run.
-    FakeNonHermitianTerm: lambda: [
-        FakeNonHermitianTerm("XZI", 0.5j),
-        FakeNonHermitianTerm("XZI", 0.5 + 0.5j),
-        FakeNonHermitianTerm("IYY", 0.5j),
+    FakeNonHermitianTerm: lambda **kw: [
+        FakeNonHermitianTerm("XZI", 0.5j, **kw),
+        FakeNonHermitianTerm("XZI", 0.5 + 0.5j, **kw),
+        FakeNonHermitianTerm("IYY", 0.5j, **kw),
     ],
 }
 
@@ -193,6 +197,63 @@ class TestTermContract:
             adjoint = term.generate_evolution_operator(0.3, 1.1, is_adjoint=True).tensor_contract()
             np.testing.assert_allclose(adjoint, unitary.conj().T, atol=1e-10)
 
+    def test_spectral_data_matches_dense_eigenvalues(self, make_examples):
+        for term in make_examples():
+            matrix = term.to_dense_matrix()
+            if not term.is_hermitian():
+                np.testing.assert_allclose(
+                    term.spectral_norm(), np.linalg.svd(matrix, compute_uv=False)[0], atol=1e-12)
+                continue
+            eigenvalues = np.linalg.eigvalsh(matrix)
+            lo, hi = eigenvalues[0], eigenvalues[-1]
+            np.testing.assert_allclose(term.spectral_norm(), max(abs(lo), abs(hi)), atol=1e-12)
+            np.testing.assert_allclose(term.spectral_midpoint(), (hi + lo) / 2, atol=1e-12)
+            np.testing.assert_allclose(term.spectral_half_width(), (hi - lo) / 2, atol=1e-12)
+            assert term.spectral_data_is_exact()
+
+    def test_spectral_data_relations(self, make_examples):
+        for term in make_examples():
+            if not term.is_hermitian():
+                continue
+            norm, midpoint, half_width = (
+                term.spectral_norm(), term.spectral_midpoint(), term.spectral_half_width())
+            assert half_width >= 0
+            assert half_width <= norm
+            assert norm == pytest.approx(abs(midpoint) + half_width, abs=1e-14)
+
+    def test_spectral_midpoint_and_half_width_undefined_if_not_hermitian(self, make_examples):
+        # Stored or not, the midpoint and half-width of a non-Hermitian term must raise.
+        for kwargs in ({}, {"with_spectral_data": False}):
+            for term in make_examples(**kwargs):
+                if term.is_hermitian():
+                    continue
+                with pytest.raises(ValueError, match="not Hermitian"):
+                    term.spectral_midpoint()
+                with pytest.raises(ValueError, match="not Hermitian"):
+                    term.spectral_half_width()
+
+    def test_skipping_spectral_data_changes_nothing_observable(self, make_examples):
+        with_data = make_examples()
+        without_data = make_examples(with_spectral_data=False)
+        for full, lazy in zip(with_data, without_data):
+            assert full == lazy
+            assert hash(full) == hash(lazy)
+            assert repr(full) == repr(lazy)
+            assert full._stored_spectral_data() is not None
+            assert lazy._stored_spectral_data() is None
+            assert lazy.spectral_norm() == full.spectral_norm()
+            assert lazy.spectral_data_is_exact() == full.spectral_data_is_exact()
+            if full.is_hermitian():
+                assert lazy.spectral_midpoint() == full.spectral_midpoint()
+                assert lazy.spectral_half_width() == full.spectral_half_width()
+            else:
+                with pytest.raises(ValueError, match="not Hermitian"):
+                    lazy.spectral_midpoint()
+                with pytest.raises(ValueError, match="not Hermitian"):
+                    lazy.spectral_half_width()
+            # Computing on demand does not cache the result on the term.
+            assert lazy._stored_spectral_data() is None
+
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
             if not term.is_hermitian():
@@ -272,6 +333,27 @@ class TestSinglePauliTerm:
         term = SinglePauliTerm("XZYI", -0.7)
         np.testing.assert_allclose(
             term.to_dense_matrix(), -0.7 * pauli_string_to_matrix("XZYI"), atol=1e-12)
+
+    @pytest.mark.parametrize("string, coefficient, midpoint, half_width", [
+        ("XZY", 0.7, 0.0, 0.7),
+        ("XZY", -0.7, 0.0, 0.7),
+        ("IIZ", -0.25, 0.0, 0.25),
+        ("III", 0.7, 0.7, 0.0),
+        ("III", -0.7, -0.7, 0.0),
+        ("III", 0.0, 0.0, 0.0),
+    ])
+    def test_spectral_data(self, string, coefficient, midpoint, half_width):
+        # The identity is the only Pauli string with a nonzero midpoint.
+        term = SinglePauliTerm(string, coefficient)
+        assert term.spectral_norm() == abs(coefficient)
+        assert term.spectral_midpoint() == midpoint
+        assert term.spectral_half_width() == half_width
+        assert term.spectral_data_is_exact()
+
+    def test_spectral_data_skipped_for_sparse_input(self):
+        term = SinglePauliTerm(((0, "X"),), -0.5, num_qubits=2, with_spectral_data=False)
+        assert term.spectral_norm() == 0.5
+        assert term == SinglePauliTerm("XI", -0.5)
 
     def test_sign_controlled(self):
         assert SinglePauliTerm("XIZ", -0.25).sign_controlled() == SinglePauliTerm("ZXIZ", 0.25)
