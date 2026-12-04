@@ -66,6 +66,52 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   `trotter_flattened` instead (same positional arguments; pass `combine_terms=False` to reproduce
   the original gate counts).
 
+## Randomized Product Formulas (qDRIFT)
+
+- **`qdrift.py`**: qDRIFT (Campbell 2019) randomized product-formula time evolution. Rather than
+  applying every Hamiltonian term in a fixed sequence, samples one term at a time with probability
+  proportional to its coefficient magnitude, and applies a fixed-angle rotation by that term.
+  - `qdrift_lambda_and_probabilities()` / `qdrift_num_samples()`: standalone preprocessing and
+    large-N sample-count estimation helpers (`N ≈ ceil(2·λ²·t²/ε)`)
+  - `QDrift.from_error_budget()`: builds a sized instance directly from a target error budget,
+    analogous to `Trotterization.from_method()`
+  - The sampled circuit is fixed once at construction (given a `seed`) and cached, so repeated
+    calls to `tensor_contract()` / `t_complexity()` on one instance are self-consistent
+  - `_t_complexity_()` reports the cost of the one sampled realization held by the instance, not
+    the expected cost averaged over the random distribution of qDRIFT circuits
+  - Unlike `Trotterization`, does **not** implement `__pow__`: qDRIFT's error guarantee is about
+    the average channel over *fresh* samples, so repeating one fixed realization is not equivalent
+    to a fresh qDRIFT circuit for a longer time. Combining this encoding with phase estimation's
+    `U^(2^i)` fast-forwarding has not been analyzed and is not supported.
+  - Fully tested; see `common/tests/test_qdrift.py`
+- **`rte.py`**: randomized Taylor expansion (RTE; Wan, Berta, Campbell 2022, and Gu et al., arXiv:2503.05647 App. A),
+  the unbiased counterpart of qDRIFT. Each sub-step is sampled from an exact linear combination of unitaries: usually
+  one Pauli rotation (the qDRIFT step, with angle `arctan(tau)`), rarely extra Pauli operators (Clifford) and a rotation
+  by `arctan(tau/(n+1))`.
+  - `RTE`: a Bloq holding one sampled circuit (fixed by `seed`), same interface style as `QDrift`. A single RTE circuit
+    is **not** an approximation of the evolution: the *weighted* circuit `RTE.estimator_weight * U` has expectation
+    exactly `exp(-iHt/hbar)`. The weight `B1**num_samples` is exposed but is not part of the (unitary) circuit.
+  - `rte_tables()`: even orders, their sampling probabilities and `B1`; `rte_num_samples()`: sub-step count from the
+    bound `B1 <= exp(tau^2)` for a target estimator weight; `RTE.from_weight_budget()`
+  - `_t_complexity_()` counts the rotations of the held realization only (the extra Paulis are Clifford)
+  - Fully tested, including the LCU identity by exhaustive enumeration and unbiasedness by Monte Carlo over seeds; see
+    `common/tests/test_rte.py`
+- **`rpe.py`**: robust phase estimation with single-ancilla Hadamard tests (Kimmel, Low, Yoder 2015; arXiv:2503.05647
+  App. B), numpy only: `rpe` (Algorithm 1), `signal` (exact / qDRIFT / RTE circuit-averaged signals), `hadamard_phase`,
+  `shots`, `run_rpe` (K independent runs with cost bookkeeping). Does not use Bloqs: it works on simulated measurement
+  outcomes. Fully tested; see `common/tests/test_rpe.py`
+- **`partial_randomization.py`**: partial randomization (arXiv:2503.05647, Eqs. 32-39): the L_D largest-|coefficient| terms
+  are evolved deterministically (order 1 or 2) and the remaining terms are lumped into one randomized block per cycle,
+  sampled with qDRIFT or with RTE. `L_D = 0` is pure qDRIFT / RTE; `L_D = L` (or `s = 0`) drops the tail and is pure
+  Trotter. Notation: `r` = cycles (`num_cycles`), `s` = samples per cycle (`num_samples`).
+  - `PartiallyRandomized`: a Bloq holding one sampled circuit (fixed by `seed`). With the RTE backend the weighted
+    circuit `estimator_weight * U` has the exact expectation (no randomization bias); with qDRIFT the expectation is biased.
+  - `pr_mean_unitary()` / `pr_estimator_stats()`: closed-form expectation, bias and variance of the M-shot linear
+    (Hadamard-test) estimator, `error^2 = bias^2 + var / M`. Dense matrices: small systems and validation only.
+  - `_t_complexity_()` counts the rotations of the held realization (`2 L_D + s` per cycle for order 2)
+  - Fully tested, including the circuit against an independent dense construction and the closed-form mean against
+    Monte Carlo over seeds; see `common/tests/test_partial_randomization.py`
+
 ## Hamiltonian Representations
 
 - **`MixedFermionBosonOperator.py`**: Represents Hamiltonians with both fermionic and bosonic
@@ -123,9 +169,13 @@ pytest common/tests/ -v
 pytest common/tests/test_pauli_string_evolution.py -v                # 53 tests
 pytest common/tests/test_commuting_pauli_string_evolution.py -v      # 47 tests
 pytest common/tests/test_trotter_flattened.py -v                     # 57 tests
+pytest common/tests/test_qdrift.py -v                                # 28 tests
+pytest common/tests/test_rte.py -v                                   # 37 tests
+pytest common/tests/test_rpe.py -v                                   # 33 tests
+pytest common/tests/test_partial_randomization.py -v                 # 40 tests
 ```
 
-**Total: 157 comprehensive tests**
+**Total: 295 comprehensive tests**
 
 ## Module Status Summary
 
@@ -134,6 +184,10 @@ pytest common/tests/test_trotter_flattened.py -v                     # 57 tests
 | `pauli_string_evolution.py` | ✅ 53 tests | Recommended |
 | `commuting_pauli_string_evolution.py` | ✅ 47 tests | Recommended |
 | `trotter_flattened.py` | ✅ 57 tests | Recommended |
+| `qdrift.py` | ✅ 28 tests | Recommended |
+| `rte.py` | ✅ 37 tests | Recommended |
+| `rpe.py` | ✅ 33 tests | Recommended |
+| `partial_randomization.py` | ✅ 40 tests | Recommended |
 | `trotter_original.py` | ⚠️ Minimal | Deprecated |
 | `dense_pauli_exp.py` | ⚠️ Minimal | Used by legacy code |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |

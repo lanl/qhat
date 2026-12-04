@@ -404,6 +404,45 @@ def encode_ramped_trotter(
 
 # -------------------------------------------------------------------------------------------------
 
+def encode_qdrift(
+        config_unitary: UnitaryConfiguration,
+        hamiltonian,
+        tevol_hbar):
+
+    from qhat.common.qdrift import QDrift
+
+    logger.verbose("Encoding with qDRIFT (randomized product formula) from `common`.")
+
+    # Unlike ramped Trotterization, qDRIFT has no user-facing timestep override: the block
+    # time is always the preliminary evolution time computed by the driver.
+    timestep = tevol_hbar
+    assert timestep >= 0.0
+    logger.info(f"-- timestep = {timestep}")
+
+    pauli_strings = hamiltonian.get_all_pauli_strings(return_as='strings')
+    # Note: unlike ramped Trotterization, no reordering is applied here. qDRIFT samples terms
+    # with replacement, so the order of the input list has no effect on the resulting circuit
+    # distribution.
+
+    assert config_unitary.energy_error is not None
+    logger.info(f"-- allowable energy error = {config_unitary.energy_error} Hartrees")
+    logger.info(f"-- effective energy range = {2 * math.pi / timestep} Hartrees")
+    # Same energy-error-to-fractional-error conversion used by encode_ramped_trotter, so that
+    # `energy_error` means the same thing across unitary encoding methods.
+    eps_qdrift = config_unitary.energy_error * timestep / (2 * math.pi)
+    logger.info(f"-- allowable fractional qDRIFT error = {eps_qdrift}")
+
+    qdrift = QDrift.from_error_budget(
+            pauli_terms=tuple(pauli_strings.items()),
+            time=timestep,
+            epsilon=eps_qdrift,
+            seed=config_unitary.seed)
+    logger.info(f"-- qDRIFT: lambda = {qdrift.lambda_}, num_samples = {qdrift.num_samples}")
+
+    return qdrift
+
+# -------------------------------------------------------------------------------------------------
+
 def encode_as_unitary(
         config_unitary: UnitaryConfiguration,
         hamiltonian,
@@ -427,5 +466,7 @@ def encode_as_unitary(
         raise NotImplementedError()
     elif config_unitary.method.lower() in ("ramped trotter"):
         return encode_ramped_trotter(config_unitary, hamiltonian, tevol_hbar)
+    elif config_unitary.method.lower() in ("qdrift",):
+        return encode_qdrift(config_unitary, hamiltonian, tevol_hbar)
     else:
         raise ValueError(f"Invalid unitary encoding method \"{config_unitary.method}\".")
