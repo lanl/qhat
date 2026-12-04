@@ -7,7 +7,7 @@ from qhat.analysis.config_types import HamiltonianConfiguration
 from qhat.analysis.hamiltonian import Hamiltonian
 from qhat.analysis.ordering import reorder_paulis
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
-from qhat.common.tests.term_helpers import FakeNonHermitianTerm, FakeNumberTerm
+from .term_helpers import FakeNonHermitianTerm, FakeNumberTerm
 
 PAULI_LETTERS = "IXYZ"
 
