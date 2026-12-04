@@ -245,7 +245,8 @@ class Hamiltonian:
         is only logged, for comparison.  The identity coefficient c is not changed by the midpoint
         shift: the shift is only used inside this computation.
 
-        Like terms are combined before summing, so +P and -P cancel instead of both adding to K.
+        Like Pauli terms are combined before summing, so +P and -P cancel instead of both adding
+        to K.  (Other term types are not combined yet.)
         Raises ValueError if any term is not Hermitian.
         """
         # The midpoint and half-width are defined only for Hermitian terms, and the interval
@@ -254,32 +255,24 @@ class Hamiltonian:
             if not term.is_hermitian():
                 raise ValueError(
                     f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
-        # TODO: The identity is currently an ordinary SinglePauliTerm with the empty string, so it
-        #       is recognized by type.  It is separated because its norm |c| is replaced by 0 in
-        #       the shifted-interval arithmetic: only c is added, with no width.
+        # TODO: STOPGAP.  Combining like terms and separating the identity are both done here by
+        #       checking for SinglePauliTerm, and other term types are not combined (valid, but
+        #       looser if they contain terms that cancel).  The general design is not done yet;
+        #       see the "Combining like terms" note in `BaseTerm`, which lists every place that
+        #       combines terms.  A Hamiltonian from `from_pauli_strings` has already been
+        #       combined, so this repeats that work (cheaply, once per analysis).
         identity_coefficient = 0.0
+        pauli_coefficients = {}
         terms = []
-        index_by_key = {}
         for term in self._terms:
-            if isinstance(term, SinglePauliTerm) and term.pauli_string.to_sparse() == ():
+            if not isinstance(term, SinglePauliTerm):
+                terms.append(term)
+            elif term.pauli_string.to_sparse() == ():
                 identity_coefficient += term.coefficient
-                continue
-            # Combine like terms, so that e.g. +P and -P cancel instead of both adding to K.
-            # TODO: This is one of several places that combine terms, and the general design is
-            #       not done yet.  See the "Combining like terms" note in `BaseTerm`.  In
-            #       particular, a Hamiltonian from `from_pauli_strings` has already been combined,
-            #       so this repeats that work (cheaply, once per analysis).
-            key = term.like_term_key()
-            if key is None:
-                terms.append(term)
-                continue
-            key = (type(term), key)
-            if key in index_by_key:
-                i = index_by_key[key]
-                terms[i] = terms[i].combined_with(term)
             else:
-                index_by_key[key] = len(terms)
-                terms.append(term)
+                pauli_coefficients[term.pauli_string] = (
+                    pauli_coefficients.get(term.pauli_string, 0.0) + term.coefficient)
+        terms.extend(SinglePauliTerm(pstr, coeff) for pstr, coeff in pauli_coefficients.items())
         K = sum(term.spectral_norm() for term in terms)
         M = sum(term.spectral_midpoint() for term in terms)
         W = sum(term.spectral_half_width() for term in terms)

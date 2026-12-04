@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Hashable, Optional, Tuple
+from typing import Optional, Tuple
 
 from qhat.common import controls
 from qhat.common.pauli_string import PauliString
@@ -39,15 +39,11 @@ class BaseTerm(ABC):
              eigenvalue computation and satisfy norm = |midpoint| + half-width; for a
              non-Hermitian term, the midpoint and half-width raise ValueError;
           -- a term built with `compute_spectral_data=False` gives the same values on demand and
-             compares and hashes equal to one built by default;
-          -- terms with the same non-None `like_term_key` combine into a term with that key whose
-             matrix is the sum of theirs.
+             compares and hashes equal to one built by default.
     -- Spectral data (see "Spectral data" below): implement `compute_spectral_data`, add a field
        `_spectral_data` that is excluded from equality, hashing and the repr, accept a
        `compute_spectral_data` argument in the constructor, and return the field from
        `_stored_spectral_data`.  `SinglePauliTerm` is the model.
-    -- Optionally, override `like_term_key` and `combined_with` if terms of the type can be
-       combined into one (the tests check the combined term's matrix is the sum of the two).
        `test_every_term_class_is_registered` fails if a term class under `common/terms/` has no
        entry.
     -- Put tests for behavior specific to your class in its own class in that file, like
@@ -230,43 +226,27 @@ class BaseTerm(ABC):
                 f"The spectral {name} of {self!r} is undefined because the term is not Hermitian.")
 
     # ---------------------------------------------------------------------------------------------
-    # Combining like terms
+    # Combining like terms (NOT YET DESIGNED; there is deliberately no interface here yet)
     #
     # Terms such as +P and -P that are multiples of the same operator can be replaced by a single
-    # term.  This matters for bounds on the spectrum: summing the norms of +P and -P gives 2|c|
-    # even though they cancel.  A term type opts in by overriding both methods below; the default is
-    # that terms of that type cannot be combined.
-    #
-    # TODO: PROVISIONAL.  This interface was added only so that `Hamiltonian.compute_spectrum_bounds`
-    #       can combine terms of any type, and it has not been designed against the other places
-    #       that combine terms.  A general term-combining design must account for all of them:
-    #       -- `Hamiltonian.from_pauli_strings` merges duplicate Pauli strings at construction.
-    #          Other constructors, including `Hamiltonian(...)` itself, do not combine anything.
-    #       -- `Hamiltonian.to_pauli_strings` (a temporary bridge) sums coefficients per string.
-    #       -- `Hamiltonian.shift_energy` finds the identity term (a SinglePauliTerm with the
-    #          empty string) and adds to its coefficient; it also drops the term if the shift
-    #          cancels it.
-    #       -- `Hamiltonian.compute_spectrum_bounds` combines like terms via this interface and
-    #          separates the identity (recognized by type) before doing so.  For a Hamiltonian
-    #          built by `from_pauli_strings` this repeats work that was already done, which was
-    #          accepted to avoid changing the term list that Trotterization sees.
-    #       -- `Trotterization` (`combine_terms`, in `common/trotter_flattened.py`) merges
-    #          *adjacent* identical terms in the expanded step sequence.  That depends on the
-    #          order of terms, unlike the order-independent combining here.
-    #       Open questions: should combining happen once, in the `Hamiltonian` constructor?  Is
-    #       the identity a distinct term type?  Should combining be allowed to change the term
-    #       order used by Trotterization?  Should combining across types (e.g. two diagonal
-    #       operators) be possible?
-
-    def like_term_key(self) -> Optional[Hashable]:
-        """A hashable key such that two terms of the same type with equal keys can be combined
-        with `combined_with`, or None (the default) if this term cannot be combined."""
-        return None
-
-    def combined_with(self, other: "BaseTerm") -> "BaseTerm":
-        """A single term equal to the sum of this term and `other`, which must be of the same
-        type and have the same `like_term_key()`."""
-        raise NotImplementedError(f"{type(self).__name__} does not define a combining rule.")
+    # term.  Several places in the code do this or special-case the identity, each in its own way,
+    # and a general term-combining interface should be designed once, by reviewing all of them and
+    # all the term types:
+    #   -- `Hamiltonian.from_pauli_strings` merges duplicate Pauli strings at construction.  Other
+    #      constructors, including `Hamiltonian(...)` itself, do not combine anything.
+    #   -- `Hamiltonian.to_pauli_strings` (a temporary bridge) sums coefficients per string.
+    #   -- `Hamiltonian.shift_energy` finds the identity term (a SinglePauliTerm with the empty
+    #      string), adds to its coefficient, and drops the term if the shift cancels it.
+    #   -- `Hamiltonian.compute_spectrum_bounds` merges SinglePauliTerms with the same string and
+    #      separates the identity, both by checking for SinglePauliTerm.  Other term types are
+    #      not combined.  For a Hamiltonian built by `from_pauli_strings` this repeats work that
+    #      was already done.
+    #   -- `Trotterization` (`combine_terms`, in `common/trotter_flattened.py`) merges *adjacent*
+    #      identical terms in the expanded step sequence.  That depends on the order of terms,
+    #      unlike combining like terms in a Hamiltonian.
+    # Open questions: should combining happen once, in the `Hamiltonian` constructor?  Is the
+    # identity a distinct term type?  May combining change the term order used by Trotterization?
+    # Can terms of different types combine (e.g. two diagonal operators)?
 
     @abstractmethod
     def __str__(self) -> str:

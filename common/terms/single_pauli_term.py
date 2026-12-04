@@ -61,14 +61,6 @@ class SinglePauliTerm(BaseTerm):
     def _stored_spectral_data(self) -> Optional[SpectralData]:
         return self._spectral_data
 
-    def like_term_key(self):
-        return self.pauli_string
-
-    def combined_with(self, other: "SinglePauliTerm") -> "SinglePauliTerm":
-        if not isinstance(other, SinglePauliTerm) or other.pauli_string != self.pauli_string:
-            raise ValueError(f"Cannot combine {self!r} with {other!r}.")
-        return SinglePauliTerm(self.pauli_string, self.coefficient + other.coefficient)
-
     def num_qubits(self) -> int:
         return self.pauli_string.num_qubits
 
