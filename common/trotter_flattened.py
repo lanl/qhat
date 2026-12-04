@@ -391,6 +391,9 @@ class Trotterization(Bloq):
         object.__setattr__(self, "_repeat_core", tuple(repeat_core))
 
         # Combine terms
+        # (This merges adjacent identical terms in the step sequence, which depends on the term
+        # order.  It is distinct from, but related to, combining like terms in a Hamiltonian; see
+        # the "Combining like terms" note in `BaseTerm`.)
         if self.combine_terms:
 
             # Combine within a step

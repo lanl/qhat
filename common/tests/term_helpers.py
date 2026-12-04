@@ -104,6 +104,15 @@ class FakeNumberTerm(BaseTerm):
     def _stored_spectral_data(self) -> Optional[SpectralData]:
         return self._spectral_data
 
+    def like_term_key(self):
+        return (self.qubit, self.total_qubits)
+
+    def combined_with(self, other):
+        if (not isinstance(other, FakeNumberTerm)
+                or other.like_term_key() != self.like_term_key()):
+            raise ValueError(f"Cannot combine {self!r} with {other!r}.")
+        return FakeNumberTerm(self.qubit, self.total_qubits, self.coefficient + other.coefficient)
+
     def num_qubits(self) -> int:
         return self.total_qubits
 

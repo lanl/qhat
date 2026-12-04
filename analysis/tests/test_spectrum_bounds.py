@@ -84,6 +84,16 @@ class TestMixedTerms:
         H = Hamiltonian([SinglePauliTerm("II", 10.0), FakeNumberTerm(0, 2, 1.0)], 2)
         np.testing.assert_allclose(H.compute_spectrum_bounds(), (10.0, 11.0))
 
+    def test_like_terms_of_a_non_pauli_type_are_combined(self):
+        # +n and -n on the same qubit cancel, so the bound must not count both.
+        H = Hamiltonian([FakeNumberTerm(0, 2, 1.0), FakeNumberTerm(0, 2, -1.0),
+                         FakeNumberTerm(1, 2, 2.0)], 2)
+        np.testing.assert_allclose(H.compute_spectrum_bounds(), (0.0, 2.0))
+
+    def test_like_terms_on_different_qubits_are_not_combined(self):
+        H = Hamiltonian([FakeNumberTerm(0, 2, 1.0), FakeNumberTerm(1, 2, -1.0)], 2)
+        np.testing.assert_allclose(H.compute_spectrum_bounds(), (-1.0, 1.0))
+
     @staticmethod
     def norm_interval(H):
         c = sum(t.coefficient for t in H.terms()

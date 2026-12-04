@@ -140,6 +140,8 @@ class Hamiltonian:
         #       but is overly restrictive.  However, since this is a temporary bridge method we
         #       ignore that.  I hope to resolve all usage of to_pauli_strings and remove this
         #       bridge method before we ever add a non-Hermitian term type.
+        # -- Summing coefficients per string here is also a form of term combining; see the
+        #    "Combining like terms" note in `BaseTerm`.
         pauli_strings = {}
         for term in self._terms:
             term_dict = term.to_pauli_strings()
@@ -156,6 +158,8 @@ class Hamiltonian:
         # Update the identity term
         # TODO: This suggests that an identity term type would be useful, especially if we restrict
         #       all other term types to prevent them from being identity.
+        # TODO: See also the "Combining like terms" note in `BaseTerm`, which lists the places
+        #       that combine terms or special-case the identity.
         # TODO: Does this block suggest that terms need a way to check if we can add two of them
         #       together into a single term?  For example, two Pauli terms can be combined if they
         #       represent the same Pauli string.  Two diagonal operators can probably be trivially
@@ -250,23 +254,32 @@ class Hamiltonian:
             if not term.is_hermitian():
                 raise ValueError(
                     f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
-        # TODO: Identity is currently an ordinary SinglePauliTerm with the empty string, and
-        #       combining like terms is only implemented for Pauli strings.  Other term types
-        #       should supply their own combining rule; until then they are summed as they are
-        #       (valid, but looser if they contain terms that cancel).
+        # TODO: The identity is currently an ordinary SinglePauliTerm with the empty string, so it
+        #       is recognized by type.  It is separated because its norm |c| is replaced by 0 in
+        #       the shifted-interval arithmetic: only c is added, with no width.
         identity_coefficient = 0.0
-        pauli_coefficients = {}
-        other_terms = []
+        terms = []
+        index_by_key = {}
         for term in self._terms:
-            if not isinstance(term, SinglePauliTerm):
-                other_terms.append(term)
-            elif term.pauli_string.to_sparse() == ():
+            if isinstance(term, SinglePauliTerm) and term.pauli_string.to_sparse() == ():
                 identity_coefficient += term.coefficient
+                continue
+            # Combine like terms, so that e.g. +P and -P cancel instead of both adding to K.
+            # TODO: This is one of several places that combine terms, and the general design is
+            #       not done yet.  See the "Combining like terms" note in `BaseTerm`.  In
+            #       particular, a Hamiltonian from `from_pauli_strings` has already been combined,
+            #       so this repeats that work (cheaply, once per analysis).
+            key = term.like_term_key()
+            if key is None:
+                terms.append(term)
+                continue
+            key = (type(term), key)
+            if key in index_by_key:
+                i = index_by_key[key]
+                terms[i] = terms[i].combined_with(term)
             else:
-                pauli_coefficients[term.pauli_string] = (
-                    pauli_coefficients.get(term.pauli_string, 0.0) + term.coefficient)
-        terms = [SinglePauliTerm(pstr, coeff) for pstr, coeff in pauli_coefficients.items()]
-        terms.extend(other_terms)
+                index_by_key[key] = len(terms)
+                terms.append(term)
         K = sum(term.spectral_norm() for term in terms)
         M = sum(term.spectral_midpoint() for term in terms)
         W = sum(term.spectral_half_width() for term in terms)
@@ -308,6 +321,8 @@ class Hamiltonian:
         pauli_terms = [SinglePauliTerm(ps, c, num_qubits) for ps, c in pauli_strings]
         # Different terms can have the same Pauli string (see above).  This washes out once
         # SinglePauliTerm canonicalizes to PauliString, so combine coefficients on that key.
+        # TODO: One of several places that combine terms; see the "Combining like terms" note in
+        #       `BaseTerm`.  `compute_spectrum_bounds` combines again, by design for now.
         combined = {}
         for term in pauli_terms:
             combined[term.pauli_string] = combined.get(term.pauli_string, 0.0) + term.coefficient

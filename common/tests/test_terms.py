@@ -254,6 +254,29 @@ class TestTermContract:
             # Computing on demand does not cache the result on the term.
             assert lazy._stored_spectral_data() is None
 
+    def test_combining_like_terms(self, make_examples):
+        examples = make_examples()
+        combinable_pairs = 0
+        for i, term in enumerate(examples):
+            key = term.like_term_key()
+            if key is None:
+                with pytest.raises(NotImplementedError):
+                    term.combined_with(term)
+                continue
+            hash(key)
+            for other in examples[i:]:
+                if other.like_term_key() != key:
+                    continue
+                combinable_pairs += 1
+                combined = term.combined_with(other)
+                assert type(combined) is type(term)
+                assert combined.like_term_key() == key
+                np.testing.assert_allclose(
+                    combined.to_dense_matrix(),
+                    term.to_dense_matrix() + other.to_dense_matrix(), atol=1e-12)
+        if any(term.like_term_key() is not None for term in examples):
+            assert combinable_pairs > 0
+
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
             if not term.is_hermitian():
@@ -349,6 +372,15 @@ class TestSinglePauliTerm:
         assert term.spectral_midpoint() == midpoint
         assert term.spectral_half_width() == half_width
         assert term.spectral_data_is_exact()
+
+    def test_combining_cancelling_terms_gives_zero(self):
+        combined = SinglePauliTerm("XZ", 0.5).combined_with(SinglePauliTerm("XZ", -0.5))
+        assert combined == SinglePauliTerm("XZ", 0.0)
+        assert combined.spectral_norm() == 0.0
+
+    def test_cannot_combine_different_strings(self):
+        with pytest.raises(ValueError, match="Cannot combine"):
+            SinglePauliTerm("XZ", 0.5).combined_with(SinglePauliTerm("ZX", 0.5))
 
     def test_spectral_data_skipped_for_sparse_input(self):
         term = SinglePauliTerm(((0, "X"),), -0.5, num_qubits=2, with_spectral_data=False)
