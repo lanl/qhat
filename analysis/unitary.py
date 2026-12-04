@@ -453,7 +453,10 @@ def encode_qdrift(
     assert timestep >= 0.0
     logger.info(f"-- timestep = {timestep}")
 
-    pauli_strings = hamiltonian.get_all_pauli_strings(return_as='strings')
+    # TODO: qDRIFT samples Pauli strings, so for now collapse the terms down to Pauli strings
+    #       via the bridge method; this should sample from the terms directly instead.
+    pauli_strings = {pstr.to_dense(): coeff
+                     for pstr, coeff in hamiltonian.to_pauli_strings().items()}
     # Note: unlike ramped Trotterization, no reordering is applied here. qDRIFT samples terms
     # with replacement, so the order of the input list has no effect on the resulting circuit
     # distribution.
