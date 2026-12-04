@@ -237,9 +237,9 @@ class Hamiltonian:
         midpoint and half-width of each term), every eigenvalue lies in both
             [c - K, c + K]   and   [c + M - W, c + M + W].
         The second interval is never wider than the first, and equals it when every term has a
-        symmetric spectrum (such as a Pauli string).  Both are logged; the narrower is returned.
-        The identity coefficient c is not changed by the midpoint shift: the shift is only used
-        inside this computation.
+        symmetric spectrum (such as a Pauli string), so the second is the one returned.  The first
+        is only logged, for comparison.  The identity coefficient c is not changed by the midpoint
+        shift: the shift is only used inside this computation.
 
         Like terms are combined before summing, so +P and -P cancel instead of both adding to K.
         Raises ValueError if any term is not Hermitian.
@@ -272,17 +272,12 @@ class Hamiltonian:
         W = sum(term.spectral_half_width() for term in terms)
         logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
         logger.verbose(f"-- energy shift = {identity_coefficient}")
-        norm_interval = (identity_coefficient - K, identity_coefficient + K)
-        center_interval = (identity_coefficient + M - W, identity_coefficient + M + W)
-        logger.verbose(f"-- norm bounds = [{norm_interval[0]}, {norm_interval[1]}]")
-        logger.verbose(f"-- midpoint/half-width bounds = "
-                       f"[{center_interval[0]}, {center_interval[1]}]")
-        # Mathematically the second interval is inside the first.  Prefer the first on a tie, so
-        # that a Pauli-only Hamiltonian reproduces the norm bound exactly instead of up to
-        # rounding.
-        if center_interval[1] - center_interval[0] < norm_interval[1] - norm_interval[0]:
-            return center_interval
-        return norm_interval
+        # The norm interval always contains this one, so it is only logged.
+        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, {identity_coefficient + K}]")
+        lo = identity_coefficient + M - W
+        hi = identity_coefficient + M + W
+        logger.verbose(f"-- midpoint/half-width bounds = [{lo}, {hi}]")
+        return lo, hi
 
     def compute_initial_energy_bounds(
             self,
