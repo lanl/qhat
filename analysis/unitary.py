@@ -35,14 +35,18 @@ class PauliStringLCU(LCUBlockEncoding):
 
     def __init__(self, hamiltonian, prepare_type=None, energy_error=None, **kwargs):
 
+        from qhat.common.terms.identity_term import IdentityTerm
         from qhat.common.terms.single_pauli_term import SinglePauliTerm
         for term in hamiltonian.terms():
-            if not isinstance(term, SinglePauliTerm):
+            if not isinstance(term, (SinglePauliTerm, IdentityTerm)):
                 raise ValueError("When using the PauliStringLCU block encoding, the Hamiltonian "
-                                 "needs to be decomposed into single Pauli string terms.  Got a "
-                                 f"term of type({type(term)}: {term}.")
-        pauli_terms = [cirq.DensePauliString(term.dense_string(),coefficient=term.coefficient)
-                          for term in hamiltonian.terms()]
+                                 "needs to be decomposed into single Pauli string terms (or the "
+                                 f"identity).  Got a term of type {type(term)}: {term}.")
+        # TODO: The identity adds |c| to the LCU normalization (alpha); remove it as an energy
+        #       shift instead.
+        pauli_terms = [cirq.DensePauliString(pstr.to_dense(), coefficient=coeff)
+                       for term in hamiltonian.terms()
+                       for pstr, coeff in term.to_pauli_strings().items()]
 
         ##  n_terms   :   Number of problem terms
         ##  n_pad     :   Number of padding terms
@@ -316,6 +320,9 @@ def encode_ramped_trotter(
         #       For now, we're collapsing down to Pauli strings to compute the coefficients.  This
         #       is sufficient for the current state where the only type of term is single Pauli
         #       strings.  Going forward, this will likely need to be improved.
+        # TODO: The identity commutes with everything, so it adds exactly 0 to the commutator sums,
+        #       but it still adds to N (the number of terms, hence pairs, triples and sampling).
+        #       Exclude it when factoring it out.
         from openfermion import QubitOperator
         c1, c2 = trotter_error_estimator_fast(
             list(QubitOperator(pstr.to_sparse(), coeff)
@@ -397,18 +404,24 @@ def encode_ramped_trotter(
     hamiltonian_terms = hamiltonian.terms()
     # TODO: This is a temporary patch.  We need to write a new ordering method that isn't
     #       hard-coded to Pauli strings, and then implement appropriate operations on terms.
+    # TODO: The identity is ordered with the Pauli strings until it is factored out of the
+    #       Trotterization.
+    from qhat.common.terms.identity_term import IdentityTerm
+    from qhat.common.terms.pauli_term_factory import pauli_term
     from qhat.common.terms.single_pauli_term import SinglePauliTerm
-    if all(isinstance(term, SinglePauliTerm) for term in hamiltonian_terms):
+    if all(isinstance(term, (SinglePauliTerm, IdentityTerm)) for term in hamiltonian_terms):
         # Extract all the terms as {pauli_string: coefficient}
-        pauli_strings = {term.dense_string(): term.coefficient for term in hamiltonian_terms}
+        pauli_strings = {pstr.to_dense(): coeff
+                         for term in hamiltonian_terms
+                         for pstr, coeff in term.to_pauli_strings().items()}
         # Sort terms
         pauli_strings = reorder_paulis(pauli_strings, config_unitary.ordering_method)
-        # Repack terms back to SinglePauliTerm
-        hamiltonian_terms = [SinglePauliTerm(*term) for term in pauli_strings.items()]
+        # Repack terms back to SinglePauliTerm / IdentityTerm
+        hamiltonian_terms = [pauli_term(dense, coeff) for dense, coeff in pauli_strings.items()]
     else:
         logger.warning("***TERM ORDERING WARNING***\nNot all Hamiltonian terms are of type "
-                       "SinglePauliTerm.  Unable to sort terms.  Term ordering controls are "
-                       "ignored, and default order from Hamiltonian reader is used.")
+                       "SinglePauliTerm or IdentityTerm.  Unable to sort terms.  Term ordering "
+                       "controls are ignored, and default order from Hamiltonian reader is used.")
 
     # Import the appropriate implementation
     if trotter_impl == 'flattened':
@@ -431,7 +444,9 @@ def encode_ramped_trotter(
         from qhat.common.trotter_original import build_ramped_trotterized_unitary
         # Original implementation doesn't support combine_terms or tensor_contraction_method parameters
         return build_ramped_trotterized_unitary(
-                ((term.dense_string(), term.coefficient) for term in hamiltonian_terms),
+                ((pstr.to_dense(), coeff)
+                 for term in hamiltonian_terms
+                 for pstr, coeff in term.to_pauli_strings().items()),
                 method,
                 tevol_hbar,
                 Nsteps)
@@ -455,6 +470,8 @@ def encode_qdrift(
 
     # TODO: qDRIFT samples Pauli strings, so for now collapse the terms down to Pauli strings
     #       via the bridge method; this should sample from the terms directly instead.
+    # TODO: The identity is sampled like any other term, so it adds |c| to lambda and increases
+    #       the sample count; apply it once as a phase or energy shift instead.
     pauli_strings = {pstr.to_dense(): coeff
                      for pstr, coeff in hamiltonian.to_pauli_strings().items()}
     # Note: unlike ramped Trotterization, no reordering is applied here. qDRIFT samples terms

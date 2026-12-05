@@ -8,7 +8,7 @@ from qhat.analysis.algorithm import build_algorithm, log_multi_control_method
 from qhat.analysis.config_types import AlgorithmConfiguration, UnitaryConfiguration
 from qhat.analysis.hamiltonian import Hamiltonian
 from qhat.analysis.unitary import encode_ramped_trotter
-from .term_helpers import single_pauli_terms
+from .term_helpers import pauli_terms
 from qhat.common.trotter_flattened import Trotterization
 
 
@@ -66,7 +66,7 @@ class TestEncodeRampedTrotter:
 class TestLogging:
     def trotter(self, **kwargs):
         return Trotterization(
-            single_pauli_terms((("XZ", 0.5), ("ZY", 0.3))), (0.5, 0.5), 0.7, 3, **kwargs)
+            pauli_terms((("XZ", 0.5), ("ZY", 0.3))), (0.5, 0.5), 0.7, 3, **kwargs)
 
     @pytest.mark.parametrize("method", ["ancilla", "direct"])
     def test_ignored_with_one_control(self, caplog, method):

@@ -27,7 +27,7 @@ from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from .test_multi_control import (block_matrix, check_exact, decomposition_width,
                                  reference_trotter_matrix)
-from .term_helpers import single_pauli_terms
+from .term_helpers import pauli_terms
 from qhat.common.trotter_flattened import Trotterization
 
 ANCILLA = "ancilla"
@@ -44,7 +44,7 @@ def and_pair(ctrl_value):
 
 
 def trotter(order=(0.3, 0.7), num_steps=3, **kwargs):
-    return Trotterization(single_pauli_terms(TROTTER_TERMS), order, TIME, num_steps, hbar=HBAR,
+    return Trotterization(pauli_terms(TROTTER_TERMS), order, TIME, num_steps, hbar=HBAR,
                           controlled_rotation_method=ANCILLA, **kwargs)
 
 
@@ -344,7 +344,7 @@ class TestValidation:
         make = {"pse": lambda **kw: PauliStringEvolution("XZ", 0.3, 0.7, **kw),
                 "cpse": lambda **kw: CommutingPauliStringEvolution((("XZ", 0.3),), 0.7, **kw),
                 "trotter": lambda **kw: Trotterization(
-                    single_pauli_terms((("XZ", 0.3), ("ZI", 0.2))), (1.0,), 0.7, 2, **kw)
+                    pauli_terms((("XZ", 0.3), ("ZI", 0.2))), (1.0,), 0.7, 2, **kw)
                 }[bloq_type]
         with pytest.raises(ValueError, match=r"\('textbook', 'ancilla'\)"):
             make(controlled_rotation_method="toffoli")

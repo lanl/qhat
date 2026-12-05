@@ -29,7 +29,8 @@ from qhat.common.hermiticity import (
 )
 from qhat.common.MixedFermionBosonOperator import MixedFermionBosonOperator
 from qhat.common.terms.base_term import BaseTerm
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.pauli_term_factory import pauli_term
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,51 @@ def _pauli_terms_from_qubit_operator(qubit_operator, num_qubits):
     # The qubit mappings return complex coefficients (with round-off imaginary parts) when the
     # integrals are complex, even for a Hermitian Hamiltonian; make them real here.
     pauli_strings = real_pauli_coefficients(qubit_operator.terms)
-    return [SinglePauliTerm(ps, c, num_qubits) for ps, c in pauli_strings.items()]
+    return [pauli_term(ps, c, num_qubits) for ps, c in pauli_strings.items()]
+
+# -------------------------------------------------------------------------------------------------
+
+def _combine_like_terms(terms, num_qubits):
+    """
+    Validate `terms` and combine like terms; return a tuple.
+
+    See `Hamiltonian.__init__` for the rules.  A term with no combine key is a group of one.
+    """
+    terms = list(terms)
+    if not terms:
+        raise ValueError("A Hamiltonian must have at least one term.")
+    for term in terms:
+        # All terms must actually be terms
+        if not isinstance(term, BaseTerm):
+            raise TypeError("All terms in the Hamiltonian must derive from BaseTerm.")
+        # Ensure the number of qubits matches
+        # -- They don't _actually_ need to match, because each term could use a subset of the
+        #    qubits.  But to simplify the logic, we're just going to require that the number of
+        #    qubits match and the consistency check and stitching together of terms is trivial.
+        if term.num_qubits() != num_qubits:
+            raise ValueError(f"Mismatch in number of qubits.  Term {term} has "
+                             f"{term.num_qubits()} qubits but should have {num_qubits}.")
+    # group key -> (combined term, largest spectral norm among the inputs)
+    groups = {}
+    for term in terms:
+        key = term.combine_key()
+        if key is None:
+            key = object()
+        norm = term.spectral_norm()
+        if key in groups:
+            combined, max_norm = groups[key]
+            groups[key] = (combined.combine_with(term), max(max_norm, norm))
+        else:
+            groups[key] = (term, norm)
+    kept = [combined for combined, max_norm in groups.values()
+            if combined.spectral_norm() > DEFAULT_RTOL * max_norm]
+    identities = [term for term in kept if isinstance(term, IdentityTerm)]
+    others = [term for term in kept if not isinstance(term, IdentityTerm)]
+    if not kept:
+        raise ValueError("All terms of the Hamiltonian cancel, leaving no terms.")
+    if not others:
+        raise ValueError("The Hamiltonian is just the identity; it has no other terms.")
+    return tuple(identities + others)
 
 # -------------------------------------------------------------------------------------------------
 
@@ -92,24 +137,23 @@ class Hamiltonian:
         commutative, the order does matter because some methods will transform the terms into
         time-evolution operators that multiply together, and time-evolution operators are not
         commutative under multiplication.
+
+        This is the one place where like terms are combined (see "Combining like terms" in
+        `BaseTerm`):
+        -- Terms with equal `combine_key()` are summed with `combine_with`, and the combined term
+           takes the position of its first occurrence.  A term whose key is None is never combined.
+        -- The `IdentityTerm`, if any, is moved to the front.  It commutes with every other term,
+           so the product of evolution operators is unchanged.
+        -- A combined term is dropped if its spectral norm is at most `DEFAULT_RTOL` times the
+           largest spectral norm of the terms that were combined into it, so +P and -P cancel up to
+           round-off.  For a single term, only an exact zero is dropped.
+        Raises ValueError if no terms remain or only the identity remains, TypeError if a term is
+        not a `BaseTerm`, and ValueError if a term has the wrong number of qubits.
         """
-        self._terms = list(terms)
+        self._terms = _combine_like_terms(terms, num_qubits)
         self._num_qubits = num_qubits
         self._core_operator = core_operator
         self._energy_shift_total = 0.0
-        if not self._terms:
-            raise ValueError("A Hamiltonian must have at least one term.")
-        for term in self._terms:
-            # All terms must actually be terms
-            if not isinstance(term, BaseTerm):
-                raise TypeError("All terms in the Hamiltonian must derive from BaseTerm.")
-            # Ensure the number of qubits matches
-            # -- They don't _actually_ need to match, because each term could use a subset of the
-            #    qubits.  But to simplify the logic, we're just going to require that the number of
-            #    qubits match and the consistency check and stitching together of terms is trivial.
-            if term.num_qubits() != self._num_qubits:
-                raise ValueError(f"Mismatch in number of qubits.  Term {term} has "
-                                 f"{term.num_qubits()} qubits but should have {self._num_qubits}.")
     def num_qubits(self):
         """
         The number of qubits that this Hamiltonian operates on.
@@ -117,7 +161,7 @@ class Hamiltonian:
         return self._num_qubits
     def terms(self):
         """
-        Returns an ordered container of the terms in the Hamiltonian.
+        Returns the terms in the Hamiltonian as a tuple, in order, after combining like terms.
         """
         return self._terms
     def core_operator(self):
@@ -140,8 +184,8 @@ class Hamiltonian:
         #       but is overly restrictive.  However, since this is a temporary bridge method we
         #       ignore that.  I hope to resolve all usage of to_pauli_strings and remove this
         #       bridge method before we ever add a non-Hermitian term type.
-        # -- Summing coefficients per string here is also a form of term combining; see the
-        #    "Combining like terms" note in `BaseTerm`.
+        # -- Summing coefficients per string here is a conversion to Pauli strings, not
+        #    deduplication; the terms are already combined in `__init__`.
         pauli_strings = {}
         for term in self._terms:
             term_dict = term.to_pauli_strings()
@@ -155,31 +199,9 @@ class Hamiltonian:
         dE = require_real_scalar("energy shift", dE)
         # Track the cumulative shift for analysis corrections
         self._energy_shift_total += dE
-        # Update the identity term
-        # TODO: This suggests that an identity term type would be useful, especially if we restrict
-        #       all other term types to prevent them from being identity.
-        # TODO: See also the "Combining like terms" note in `BaseTerm`, which lists the places
-        #       that combine terms or special-case the identity.
-        # TODO: Does this block suggest that terms need a way to check if we can add two of them
-        #       together into a single term?  For example, two Pauli terms can be combined if they
-        #       represent the same Pauli string.  Two diagonal operators can probably be trivially
-        #       added together.  Not sure if this is a good idea or not, or what the interface
-        #       would look like.
-        for i, term in enumerate(self._terms):
-            if isinstance(term, SinglePauliTerm) and term.pauli_string.to_sparse() == ():
-                new_coefficient = term.coefficient + dE
-                # Shifting to centre the spectrum cancels the identity coefficient; drop the term
-                # when only round-off remains (but never leave the Hamiltonian with no terms).
-                cancelled = (abs(new_coefficient)
-                             <= DEFAULT_RTOL * max(abs(term.coefficient), abs(dE)))
-                if cancelled and len(self._terms) > 1:
-                    del self._terms[i]
-                else:
-                    self._terms[i] = SinglePauliTerm(term.pauli_string, new_coefficient)
-                break
-        else:
-            if dE != 0.0:
-                self._terms.insert(0, SinglePauliTerm((), dE, self._num_qubits))
+        # Update the identity term; it is dropped if the shift cancels it.
+        self._terms = _combine_like_terms(
+            self._terms + (IdentityTerm(self._num_qubits, dE),), self._num_qubits)
         # TODO: If we can reconstruct the core operator on demand, then we don't need to update it
         #       here, preventing inconsistencies and eliminating the need to worry if it somehow
         #       was set to an invalid value.
@@ -236,17 +258,18 @@ class Hamiltonian:
         """
         An interval (lo, hi) guaranteed to contain every eigenvalue of the Hamiltonian.
 
-        Write H = c I + sum_j H_j, where c collects every identity term and each H_j is a Hermitian
-        term.  With K = sum_j |H_j|, M = sum_j midpoint_j and W = sum_j half_width_j (spectral norm,
-        midpoint and half-width of each term), every eigenvalue lies in both
+        Write H = c I + sum_j H_j, where c is the coefficient of the identity term (0 if there is
+        none) and each H_j is a Hermitian term.  With K = sum_j |H_j|, M = sum_j midpoint_j and
+        W = sum_j half_width_j (spectral norm, midpoint and half-width of each term), every
+        eigenvalue lies in both
             [c - K, c + K]   and   [c + M - W, c + M + W].
         The second interval is never wider than the first, and equals it when every term has a
         symmetric spectrum (such as a Pauli string), so the second is the one returned.  The first
         is only logged, for comparison.  The identity coefficient c is not changed by the midpoint
         shift: the shift is only used inside this computation.
 
-        Like Pauli terms are combined before summing, so +P and -P cancel instead of both adding
-        to K.  (Other term types are not combined yet.)
+        The constructor has already combined like terms, so +P and -P have cancelled instead of
+        both adding to K.
         Raises ValueError if any term is not Hermitian.
         """
         # The midpoint and half-width are defined only for Hermitian terms, and the interval
@@ -255,24 +278,13 @@ class Hamiltonian:
             if not term.is_hermitian():
                 raise ValueError(
                     f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
-        # TODO: STOPGAP.  Combining like terms and separating the identity are both done here by
-        #       checking for SinglePauliTerm, and other term types are not combined (valid, but
-        #       looser if they contain terms that cancel).  The general design is not done yet;
-        #       see the "Combining like terms" note in `BaseTerm`, which lists every place that
-        #       combines terms.  A Hamiltonian from `from_pauli_strings` has already been
-        #       combined, so this repeats that work (cheaply, once per analysis).
         identity_coefficient = 0.0
-        pauli_coefficients = {}
         terms = []
         for term in self._terms:
-            if not isinstance(term, SinglePauliTerm):
-                terms.append(term)
-            elif term.pauli_string.to_sparse() == ():
-                identity_coefficient += term.coefficient
+            if isinstance(term, IdentityTerm):
+                identity_coefficient = term.coefficient
             else:
-                pauli_coefficients[term.pauli_string] = (
-                    pauli_coefficients.get(term.pauli_string, 0.0) + term.coefficient)
-        terms.extend(SinglePauliTerm(pstr, coeff) for pstr, coeff in pauli_coefficients.items())
+                terms.append(term)
         K = sum(term.spectral_norm() for term in terms)
         M = sum(term.spectral_midpoint() for term in terms)
         W = sum(term.spectral_half_width() for term in terms)
@@ -311,15 +323,7 @@ class Hamiltonian:
         if isinstance(pauli_strings, dict):
             return cls.from_pauli_strings(pauli_strings.items(), num_qubits)
         # from here we assume that pauli_strings is a collection of (pauli string, coefficient)
-        pauli_terms = [SinglePauliTerm(ps, c, num_qubits) for ps, c in pauli_strings]
-        # Different terms can have the same Pauli string (see above).  This washes out once
-        # SinglePauliTerm canonicalizes to PauliString, so combine coefficients on that key.
-        # TODO: One of several places that combine terms; see the "Combining like terms" note in
-        #       `BaseTerm`.  `compute_spectrum_bounds` combines again, by design for now.
-        combined = {}
-        for term in pauli_terms:
-            combined[term.pauli_string] = combined.get(term.pauli_string, 0.0) + term.coefficient
-        return cls((SinglePauliTerm(ps, c) for ps, c in combined.items()), num_qubits)
+        return cls([pauli_term(ps, c, num_qubits) for ps, c in pauli_strings], num_qubits)
     @classmethod
     def from_fermionic_second_quantization(cls, constant, one_body, two_body, fermion_mapping):
         """

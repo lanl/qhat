@@ -155,7 +155,7 @@ def test_load_hamlib_with_metadata():
 
 
 def test_identity_only_hamiltonian():
-    """Test a Hamiltonian with only an identity term."""
+    """A Hamiltonian with only an identity term is rejected."""
     with tempfile.NamedTemporaryFile(suffix='.h5', delete=False) as tmp:
         tmp_path = tmp.name
 
@@ -171,15 +171,11 @@ def test_identity_only_hamiltonian():
         config_hamiltonian.filename = tmp_path
         config_hamiltonian.hdf5_key = 'identity_ham'
 
-        H = load_hamlib_hdf5(config_hamiltonian)
+        # The identity-only file parses to 0 qubits, which IdentityTerm rejects.
+        with pytest.raises(ValueError, match="positive integer"):
+            load_hamlib_hdf5(config_hamiltonian)
 
-        # Check
-        pauli_dict = sparse_pauli_dict(H)
-        assert len(pauli_dict) == 1
-        assert tuple() in pauli_dict
-        assert abs(pauli_dict[tuple()] - 3.14) < 1e-10
-
-        print("✓ Identity-only Hamiltonian works")
+        print("✓ Identity-only Hamiltonian is rejected")
 
     finally:
         if os.path.exists(tmp_path):

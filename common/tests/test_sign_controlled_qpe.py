@@ -18,7 +18,7 @@ from qualtran.resource_counting import QubitCount, get_cost_value
 from qualtran.resource_counting._qubit_counts import _cbloq_max_width
 
 from qhat.common.flexible_qpe import FlexibleQPE
-from .term_helpers import single_pauli_terms
+from .term_helpers import pauli_terms
 from qhat.common.trotter_flattened import Trotterization
 from .test_multi_control import block_matrix
 
@@ -30,7 +30,7 @@ SYMMETRIC = ["second order", "fourth order"]
 
 
 def trotter(method="fourth order", num_steps=4, terms=TERMS, **kwargs):
-    return Trotterization.from_method(single_pauli_terms(terms), method, TIME, num_steps, hbar=HBAR, **kwargs)
+    return Trotterization.from_method(pauli_terms(terms), method, TIME, num_steps, hbar=HBAR, **kwargs)
 
 
 def reference(tr, sign=1):
@@ -62,7 +62,7 @@ class TestIsSymmetric:
     @pytest.mark.parametrize("num_steps", [1, 3])
     def test_methods(self, method, expected, num_steps):
         if isinstance(method, tuple):
-            tr = Trotterization(single_pauli_terms(TERMS), method, TIME, num_steps)
+            tr = Trotterization(pauli_terms(TERMS), method, TIME, num_steps)
         else:
             tr = trotter(method, num_steps)
         assert tr.is_symmetric is expected
@@ -74,7 +74,7 @@ class TestIsSymmetric:
     def test_bookends_decide(self):
         """Two terms with (0.3, 0.7): the repeat core is a palindrome, but the prologue (0.3)
         and the epilogue (0.7) differ, so the sequence isn't symmetric."""
-        tr = Trotterization(single_pauli_terms((("XZ", 0.4), ("ZI", -0.3))), (0.3, 0.7), TIME, 4)
+        tr = Trotterization(pauli_terms((("XZ", 0.4), ("ZI", -0.3))), (0.3, 0.7), TIME, 4)
         assert tr._repeat_core == tr._repeat_core[::-1]
         assert tr.is_symmetric is False
         assert not np.allclose(reference(attrs.evolve(tr, time=-TIME)), reference(tr).conj().T,

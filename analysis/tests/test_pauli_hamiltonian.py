@@ -22,9 +22,14 @@ from qhat.analysis.hamiltonian import (
     Hamiltonian,
     load_pauli,
 )
+from qhat.common.hermiticity import DEFAULT_RTOL
 from qhat.common.pauli_string import PauliString
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.single_pauli_term import SinglePauliTerm
 from qhat.common.trotter_flattened import Trotterization
+
+from .term_helpers import FakeNonHermitianTerm, FakeNumberTerm
 
 
 def dense_pauli_dict(H):
@@ -611,18 +616,15 @@ class TestEdgeCases:
         assert H.num_qubits() == 10
 
     def test_only_identity(self, config, tmp_path):
-        """Test Hamiltonian with only identity term."""
+        """A Hamiltonian with only an identity term is rejected."""
         test_file = tmp_path / "test_identity.txt"
         test_file.write_text("""5.0 IIII
 """)
 
         config_gen, config_ham = config
         config_ham.load_pauli_strings(str(test_file))
-        H = load_pauli(config_ham)
-
-        pauli_dict = dense_pauli_dict(H)
-        assert len(pauli_dict) == 1
-        assert pauli_dict["IIII"] == 5.0
+        with pytest.raises(ValueError, match="just the identity"):
+            load_pauli(config_ham)
 
     def test_no_identity_term(self, config, tmp_path):
         """Test Hamiltonian without identity term."""
@@ -696,3 +698,141 @@ class TestEdgeCases:
         assert pauli_dict[((0, 'X'),)] == 0.5
         assert pauli_dict[((0, 'X'), (1, 'X'))] == 1.2
         assert pauli_dict[((0, 'X'), (1, 'Y'), (2, 'Z'))] == pytest.approx(0.10)
+
+
+# ==================================================================================
+# Test: combining like terms in Hamiltonian.__init__
+# ==================================================================================
+
+class TestCombineLikeTerms:
+    """Test the combining, ordering and dropping done by the Hamiltonian constructor."""
+
+    def test_combined_term_takes_first_position(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("ZZ", 1.0),
+                         SinglePauliTerm("XI", 0.25)], 2)
+        assert H.terms() == (SinglePauliTerm("XI", 0.75), SinglePauliTerm("ZZ", 1.0))
+
+    def test_identity_moves_to_front_even_when_last(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("ZZ", 1.0),
+                         IdentityTerm(2, 2.0)], 2)
+        assert H.terms() == (IdentityTerm(2, 2.0), SinglePauliTerm("XI", 0.5),
+                             SinglePauliTerm("ZZ", 1.0))
+
+    def test_multiple_identities_are_summed(self):
+        H = Hamiltonian([IdentityTerm(2, 1.0), SinglePauliTerm("XI", 0.5),
+                         IdentityTerm(2, 2.5)], 2)
+        assert H.terms() == (IdentityTerm(2, 3.5), SinglePauliTerm("XI", 0.5))
+
+    def test_exact_zero_term_is_dropped(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.0), SinglePauliTerm("ZZ", 1.0),
+                         IdentityTerm(2, 0.0)], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.0),)
+
+    def test_exact_cancellation_is_dropped(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("ZZ", 1.0),
+                         SinglePauliTerm("XI", -0.5)], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.0),)
+
+    def test_near_cancellation_within_tolerance_is_dropped(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 1.0), SinglePauliTerm("ZZ", 1.0),
+                         SinglePauliTerm("XI", -(1.0 - 0.5 * DEFAULT_RTOL))], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.0),)
+
+    def test_near_cancellation_above_tolerance_is_kept(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 1.0), SinglePauliTerm("ZZ", 1.0),
+                         SinglePauliTerm("XI", -(1.0 - 2 * DEFAULT_RTOL))], 2)
+        assert len(H.terms()) == 2
+        assert H.terms()[0].pauli_string == PauliString.from_dense("XI")
+
+    def test_tolerance_uses_largest_input_norm(self):
+        # The sum is small compared with the largest input, though not with the other input.
+        H = Hamiltonian([SinglePauliTerm("XI", 1e6), SinglePauliTerm("ZZ", 1.0),
+                         SinglePauliTerm("XI", -1e6 + 0.5 * DEFAULT_RTOL * 1e6)], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.0),)
+
+    def test_terms_without_a_combine_key_never_combine(self):
+        terms = [FakeNonHermitianTerm("XZ", 0.5j), FakeNonHermitianTerm("XZ", 0.5j),
+                 FakeNonHermitianTerm("XZ", -0.5j)]
+        H = Hamiltonian(terms, 2)
+        assert H.terms() == tuple(terms)
+
+    def test_different_types_never_combine(self):
+        terms = [FakeNumberTerm(0, 2, 1.0), SinglePauliTerm("ZI", 1.0), FakeNumberTerm(1, 2, 2.0)]
+        H = Hamiltonian(terms, 2)
+        assert H.terms() == tuple(terms)
+
+    def test_like_terms_of_another_type_combine(self):
+        H = Hamiltonian([FakeNumberTerm(0, 2, 1.0), SinglePauliTerm("ZI", 1.0),
+                         FakeNumberTerm(0, 2, 2.0)], 2)
+        assert H.terms() == (FakeNumberTerm(0, 2, 3.0), SinglePauliTerm("ZI", 1.0))
+
+    def test_all_terms_cancel_raises(self):
+        with pytest.raises(ValueError, match="cancel"):
+            Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("XI", -0.5)], 2)
+
+    def test_identity_only_raises(self):
+        with pytest.raises(ValueError, match="just the identity"):
+            Hamiltonian([IdentityTerm(2, 1.0)], 2)
+
+    def test_identity_only_from_pauli_strings_raises(self):
+        with pytest.raises(ValueError, match="just the identity"):
+            Hamiltonian.from_pauli_strings({"II": 1.0}, 2)
+
+    def test_identity_plus_cancelling_pair_raises(self):
+        with pytest.raises(ValueError, match="just the identity"):
+            Hamiltonian([IdentityTerm(2, 1.0), SinglePauliTerm("XI", 0.5),
+                         SinglePauliTerm("XI", -0.5)], 2)
+
+    def test_empty_raises(self):
+        with pytest.raises(ValueError, match="at least one term"):
+            Hamiltonian([], 2)
+
+    def test_wrong_type_raises(self):
+        with pytest.raises(TypeError, match="BaseTerm"):
+            Hamiltonian([SinglePauliTerm("XI", 0.5), "ZZ"], 2)
+
+    def test_qubit_mismatch_raises(self):
+        with pytest.raises(ValueError, match="Mismatch in number of qubits"):
+            Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("ZZZ", 0.5)], 2)
+
+    def test_terms_returns_a_tuple(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.5)], 2)
+        assert isinstance(H.terms(), tuple)
+
+    def test_dense_matrix_is_sum_of_input_terms(self):
+        terms = [SinglePauliTerm("XI", 0.5), IdentityTerm(2, 1.0), SinglePauliTerm("ZZ", -0.3),
+                 SinglePauliTerm("XI", 0.25), IdentityTerm(2, 0.5), SinglePauliTerm("YX", 0.1)]
+        H = Hamiltonian(terms, 2)
+        expected = sum(term.to_dense_matrix() for term in terms)
+        np.testing.assert_allclose(H.to_dense_matrix(), expected, atol=1e-14)
+
+
+class TestShiftEnergyCombining:
+    """Test that shift_energy goes through the same combining as the constructor."""
+
+    def test_adds_identity_at_front(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("ZZ", 1.0)], 2)
+        H.shift_energy(2.0)
+        assert H.terms() == (IdentityTerm(2, 2.0), SinglePauliTerm("XI", 0.5),
+                             SinglePauliTerm("ZZ", 1.0))
+        assert H.total_energy_shift() == 2.0
+
+    def test_adjusts_existing_identity(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.5), IdentityTerm(2, 1.0)], 2)
+        H.shift_energy(2.0)
+        assert H.terms() == (IdentityTerm(2, 3.0), SinglePauliTerm("XI", 0.5))
+
+    def test_exact_cancellation_drops_identity(self):
+        H = Hamiltonian([IdentityTerm(2, 1.0), SinglePauliTerm("XI", 0.5)], 2)
+        H.shift_energy(-1.0)
+        assert H.terms() == (SinglePauliTerm("XI", 0.5),)
+
+    def test_cancellation_within_tolerance_drops_identity(self):
+        H = Hamiltonian([IdentityTerm(2, 1.0), SinglePauliTerm("XI", 0.5)], 2)
+        H.shift_energy(-(1.0 - 0.5 * DEFAULT_RTOL))
+        assert H.terms() == (SinglePauliTerm("XI", 0.5),)
+
+    def test_zero_shift_without_identity_adds_nothing(self):
+        H = Hamiltonian([SinglePauliTerm("XI", 0.5)], 2)
+        H.shift_energy(0.0)
+        assert H.terms() == (SinglePauliTerm("XI", 0.5),)

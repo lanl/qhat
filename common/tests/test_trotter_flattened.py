@@ -14,7 +14,7 @@ from qualtran.cirq_interop.t_complexity_protocol import t_complexity
 
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
-from .term_helpers import FakeNonHermitianTerm, single_pauli_terms as _terms
+from .term_helpers import FakeNonHermitianTerm, pauli_terms as _terms
 from qhat.common.trotter_flattened import (
     Trotterization,
     build_ramped_trotterized_unitary,
@@ -1886,7 +1886,8 @@ def hand_count(trotter):
     from qualtran.cirq_interop.t_complexity_protocol import TComplexity
     total = TComplexity()
     for idx, n in Counter(i for i, _ in trotter.expanded_sequence).items():
-        active = [p for p in trotter.hamiltonian_terms[idx].dense_string() if p != 'I']
+        dense = next(iter(trotter.hamiltonian_terms[idx].to_pauli_strings())).to_dense()
+        active = [p for p in dense if p != 'I']
         if not active:
             total += n * TComplexity(rotations=1)
             continue
