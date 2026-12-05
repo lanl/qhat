@@ -2,7 +2,7 @@
 
 import pytest
 
-from qhat.common.pauli_string import PauliString
+from qhat.common.pauli_string import PauliString, as_pauli_string
 
 
 def test_construct_from_dense():
@@ -133,3 +133,39 @@ def test_num_qubits_cannot_be_negative():
 def test_invalid_sparse_input(operators, error, message):
     with pytest.raises(error, match=message):
         PauliString.from_sparse(operators, num_qubits=3)
+
+
+@pytest.mark.parametrize("dense, expected", [
+    ("III", True),
+    ("IXI", False),
+    ("Z", False),
+    ("", True),
+])
+def test_is_identity(dense, expected):
+    assert PauliString.from_dense(dense).is_identity() is expected
+
+
+def test_is_identity_for_sparse_input():
+    assert PauliString.from_sparse((), num_qubits=3).is_identity()
+    assert PauliString.from_sparse(((0, "I"),), num_qubits=3).is_identity()
+    assert not PauliString.from_sparse(((1, "Y"),), num_qubits=3).is_identity()
+
+
+def test_as_pauli_string_accepts_every_input_format():
+    expected = PauliString.from_dense("XZI")
+    assert as_pauli_string("XZI") == expected
+    assert as_pauli_string(expected) is expected
+    assert as_pauli_string(((0, "X"), (1, "Z")), 3) == expected
+    assert as_pauli_string({1: "Z", 0: "X"}, num_qubits=3) == expected
+    assert as_pauli_string((), 2) == PauliString.from_dense("II")
+
+
+def test_as_pauli_string_ignores_num_qubits_for_dense_and_pauli_string():
+    expected = PauliString.from_dense("XZI")
+    assert as_pauli_string("XZI", num_qubits=7) == expected
+    assert as_pauli_string(expected, num_qubits=7) is expected
+
+
+def test_as_pauli_string_sparse_requires_num_qubits():
+    with pytest.raises(ValueError, match="num_qubits is required"):
+        as_pauli_string(((0, "X"),))

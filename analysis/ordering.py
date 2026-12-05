@@ -1,7 +1,7 @@
 import networkx as nx
 from collections import defaultdict
 
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from qhat.common.terms.pauli_term_factory import pauli_term
 
 #TODO: The type of pauli_strings is a generator object; is it necessary for the output to also be a generator object,
 #  or is an explicit list fine?
@@ -54,7 +54,7 @@ def magnitude(terms):
     #       the round trip.
     def key(t):
         pauli_string, coeff = t
-        return SinglePauliTerm(pauli_string, coeff).spectral_norm()
+        return pauli_term(pauli_string, coeff).spectral_norm()
 
     return dict(sorted(terms, key=key, reverse=True))
 

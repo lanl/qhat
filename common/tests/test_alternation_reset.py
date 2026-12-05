@@ -9,7 +9,7 @@ See ALTERNATION_BUG_SUMMARY.md for details.
 """
 
 import pytest
-from .term_helpers import single_pauli_terms
+from .term_helpers import pauli_terms
 from qhat.common.trotter_flattened import (
     Trotterization,
     get_trotterization_coefficients,
@@ -28,14 +28,14 @@ def expand_ramped_trotterization(
     """
     # Create dummy pauli terms (using 'X', 'Y', 'Z' pattern)
     pauli_chars = ['X', 'Y', 'Z', 'I']
-    pauli_terms = tuple(
+    pauli_data = tuple(
         (pauli_chars[i % len(pauli_chars)], 1.0)
         for i in range(num_terms)
     )
 
     # Create Trotterization instance
     trotter = Trotterization(
-        hamiltonian_terms=single_pauli_terms(pauli_terms),
+        hamiltonian_terms=pauli_terms(pauli_data),
         coefficients=tuple(coefficients),
         time=1.0,
         num_steps=num_steps,

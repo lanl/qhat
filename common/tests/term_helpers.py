@@ -8,13 +8,13 @@ import numpy as np
 from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.pauli_term_factory import pauli_term
 from qhat.common.terms.spectral_data import SpectralData
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
 
 
-def single_pauli_terms(pauli_terms):
-    """Convert a sequence of (pauli_string, coefficient) tuples to a tuple of SinglePauliTerm."""
-    return tuple(SinglePauliTerm(pauli, coefficient) for pauli, coefficient in pauli_terms)
+def pauli_terms(terms):
+    """Convert (pauli_string, coefficient) tuples to a tuple of terms (see `pauli_term`)."""
+    return tuple(pauli_term(pauli, coefficient) for pauli, coefficient in terms)
 
 
 @attrs.frozen(init=False, repr=False)
@@ -65,6 +65,9 @@ class FakeNonHermitianTerm(BaseTerm):
 
     def to_pauli_strings(self):
         raise ValueError(f"{self!r} is not Hermitian, so its Pauli coefficients are not real.")
+
+    def combine_key(self):
+        return None
 
     def __str__(self) -> str:
         return f"{self.coefficient} {self.pauli_string.to_dense()}"
@@ -126,6 +129,12 @@ class FakeNumberTerm(BaseTerm):
 
     def to_pauli_strings(self):
         raise NotImplementedError
+
+    def combine_key(self):
+        return (FakeNumberTerm, self.qubit, self.total_qubits)
+
+    def combine_with(self, other):
+        return FakeNumberTerm(self.qubit, self.total_qubits, self.coefficient + other.coefficient)
 
     def __str__(self) -> str:
         return f"{self.coefficient} n_{self.qubit}"

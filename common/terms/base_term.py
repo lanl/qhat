@@ -39,7 +39,15 @@ class BaseTerm(ABC):
              eigenvalue computation and satisfy norm = |midpoint| + half-width; for a
              non-Hermitian term, the midpoint and half-width raise ValueError;
           -- a term built with `with_spectral_data=False` gives the same values on demand and
-             compares and hashes equal to one built by default.
+             compares and hashes equal to one built by default;
+          -- `combine_key` is hashable (or None) and equal for equal terms; for terms with equal
+             non-None keys, `combine_with` returns a term with the same key whose matrix is the
+             sum of the two matrices; for a term with a None key, `combine_with` raises
+             TypeError; and no key is shared by two term classes.
+    -- Combining like terms (see "Combining like terms" below): implement `combine_key` and, if
+       the key is not None, override `combine_with`.  A type whose operator could be the identity
+       rejects it in its constructor and offers a factory (like `pauli_term`) that returns an
+       `IdentityTerm` in that case.
     -- Spectral data (see "Spectral data" below): implement `compute_spectral_data`, add a field
        `_spectral_data` that is excluded from equality, hashing and the repr, accept a
        `with_spectral_data` argument in the constructor, and return the field from
@@ -226,27 +234,41 @@ class BaseTerm(ABC):
                 f"The spectral {name} of {self!r} is undefined because the term is not Hermitian.")
 
     # ---------------------------------------------------------------------------------------------
-    # Combining like terms (NOT YET DESIGNED; there is deliberately no interface here yet)
+    # Combining like terms
     #
-    # Terms such as +P and -P that are multiples of the same operator can be replaced by a single
-    # term.  Several places in the code do this or special-case the identity, each in its own way,
-    # and a general term-combining interface should be designed once, by reviewing all of them and
-    # all the term types:
-    #   -- `Hamiltonian.from_pauli_strings` merges duplicate Pauli strings at construction.  Other
-    #      constructors, including `Hamiltonian(...)` itself, do not combine anything.
-    #   -- `Hamiltonian.to_pauli_strings` (a temporary bridge) sums coefficients per string.
-    #   -- `Hamiltonian.shift_energy` finds the identity term (a SinglePauliTerm with the empty
-    #      string), adds to its coefficient, and drops the term if the shift cancels it.
-    #   -- `Hamiltonian.compute_spectrum_bounds` merges SinglePauliTerms with the same string and
-    #      separates the identity, both by checking for SinglePauliTerm.  Other term types are
-    #      not combined.  For a Hamiltonian built by `from_pauli_strings` this repeats work that
-    #      was already done.
+    # Terms such as +P and -P that are multiples of the same operator are like terms, and can be
+    # replaced by a single term.  `Hamiltonian.__init__` is the only place where this is done: it
+    # groups terms by `combine_key`, a combined term takes the position of the first occurrence,
+    # the `IdentityTerm` is moved to the front, and results that are nearly zero are dropped.
+    # Terms of different types do not combine.
+    #
+    # Two other operations are deliberately separate:
+    #   -- `Hamiltonian.to_pauli_strings` sums coefficients per Pauli string.  That is a conversion
+    #      (the bridge method above), not deduplication of terms.
     #   -- `Trotterization` (`combine_terms`, in `common/trotter_flattened.py`) merges *adjacent*
     #      identical terms in the expanded step sequence.  That depends on the order of terms,
     #      unlike combining like terms in a Hamiltonian.
-    # Open questions: should combining happen once, in the `Hamiltonian` constructor?  Is the
-    # identity a distinct term type?  May combining change the term order used by Trotterization?
-    # Can terms of different types combine (e.g. two diagonal operators)?
+
+    @abstractmethod
+    def combine_key(self):
+        """A hashable value that is equal for like terms, or None if this term never combines.
+
+        Terms with equal non-None keys are like terms (multiples of the same operator) and can be
+        combined with `combine_with`.  The key is compared for equality only; it is not an
+        ordering and must not be used for sorting.  The key includes the term's type, so terms of
+        different types never combine.
+        """
+        pass
+
+    def combine_with(self, other):
+        """The sum of this term and a like term `other` (one with the same `combine_key`).
+
+        The result has the same key.  Its coefficient may be zero: the Hamiltonian, not the term,
+        decides whether to drop it.  Types whose key is not None must override this; the default
+        is for terms that never combine, and raises TypeError.  Overrides raise ValueError if
+        `other` is not a like term.
+        """
+        raise TypeError(f"{self!r} does not combine.")
 
     @abstractmethod
     def __str__(self) -> str:

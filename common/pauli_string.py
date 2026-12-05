@@ -126,6 +126,10 @@ class PauliString:
         """Construct from sparse ``(index, operator)`` pairs or a mapping."""
         return cls(num_qubits=num_qubits, _operators=operators)
 
+    def is_identity(self) -> bool:
+        """True if no qubit has a non-identity operator."""
+        return not self._operators
+
     def to_dense(self) -> str:
         """Return the full dense string, including identity operators."""
         dense = ["I"] * self.num_qubits
@@ -149,3 +153,19 @@ class PauliString:
 
     def __repr__(self) -> str:
         return f"PauliString.from_dense({self.to_dense()!r})"
+
+
+def as_pauli_string(value, num_qubits: int | None = None) -> PauliString:
+    """Convert a dense string, a `PauliString` or sparse operators to a `PauliString`.
+
+    Sparse operators (see `PauliString.from_sparse`) need `num_qubits`, which is ignored for the
+    other formats.
+    """
+    if isinstance(value, str):
+        return PauliString.from_dense(value)
+    if isinstance(value, PauliString):
+        return value
+    if num_qubits is None:
+        raise ValueError("num_qubits is required for a sparse Pauli string.")
+    # PauliString.from_sparse will flag any invalid formats for us
+    return PauliString.from_sparse(value, num_qubits)

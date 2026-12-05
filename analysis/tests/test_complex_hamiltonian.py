@@ -22,7 +22,7 @@ from qhat.analysis.unitary import encode_double_factorization, encode_ramped_tro
 from qhat.common.commuting_pauli_string_evolution import CommutingPauliStringEvolution
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.qpe_window_state import precision_bits
-from .term_helpers import single_pauli_terms
+from .term_helpers import pauli_terms
 from qhat.common.trotter_flattened import Trotterization
 
 NORB = 3
@@ -152,11 +152,11 @@ class TestSanityChecks:
             PauliStringEvolution(pauli_string="XZ", coefficient=0.5, time=1.0 + 0.1j)
 
     def test_trotterization_rejects_complex(self):
-        terms = single_pauli_terms([("XI", 0.5), ("ZZ", 0.25)])
+        terms = pauli_terms([("XI", 0.5), ("ZZ", 0.25)])
         with pytest.raises(ValueError, match="Trotterization time must be real"):
             Trotterization.from_method(terms, "second order", time=1.0 + 0.1j, num_steps=2)
         with pytest.raises(ValueError, match="coefficient of ZZ must be real"):
-            single_pauli_terms([("XI", 0.5), ("ZZ", 0.25j)])
+            pauli_terms([("XI", 0.5), ("ZZ", 0.25j)])
 
     def test_pauli_string_evolution_stores_floats(self):
         pse = PauliStringEvolution(pauli_string="XZ", coefficient=np.complex128(0.37 + 1e-19j),
@@ -177,7 +177,7 @@ class TestSanityChecks:
 
     def test_trotterization_stores_floats(self):
         trotter = Trotterization.from_method(
-            single_pauli_terms([("XI", np.complex128(0.37 + 1e-19j)), ("ZZ", -0.21)]),
+            pauli_terms([("XI", np.complex128(0.37 + 1e-19j)), ("ZZ", -0.21)]),
             "second order", time=np.complex128(0.81 + 1e-20j), num_steps=3)
         assert all(type(term.coefficient) is float for term in trotter.hamiltonian_terms)
         assert trotter.hamiltonian_terms[0].dense_string() == "XI"
