@@ -320,13 +320,16 @@ def encode_ramped_trotter(
         #       For now, we're collapsing down to Pauli strings to compute the coefficients.  This
         #       is sufficient for the current state where the only type of term is single Pauli
         #       strings.  Going forward, this will likely need to be improved.
-        # TODO: The identity commutes with everything, so it adds exactly 0 to the commutator sums,
-        #       but it still adds to N (the number of terms, hence pairs, triples and sampling).
-        #       Exclude it when factoring it out.
+        # The identity commutes with everything, so it adds exactly 0 to the commutator sums but
+        # would still inflate N (the number of terms, hence pairs, triples and sampling).
+        # Trotterization applies it once outside the sequence, so leave it out here.
+        # TODO: Terms that are not Pauli strings but contain an identity component (a nonzero
+        #       spectral midpoint) are not factored out yet; they are still counted in full.
         from openfermion import QubitOperator
         c1, c2 = trotter_error_estimator_fast(
             list(QubitOperator(pstr.to_sparse(), coeff)
-                 for pstr, coeff in hamiltonian.to_pauli_strings().items()),
+                 for pstr, coeff in hamiltonian.to_pauli_strings().items()
+                 if not pstr.is_identity()),
             error_coeff_time_limit,
             mode=error_coeff_mode,
             auto_exact=error_coeff_auto_exact
@@ -404,19 +407,22 @@ def encode_ramped_trotter(
     hamiltonian_terms = hamiltonian.terms()
     # TODO: This is a temporary patch.  We need to write a new ordering method that isn't
     #       hard-coded to Pauli strings, and then implement appropriate operations on terms.
-    # TODO: The identity is ordered with the Pauli strings until it is factored out of the
-    #       Trotterization.
+    # The identity is not reordered: it goes at the end of the list, and Trotterization pulls it
+    # out and applies it once.
     from qhat.common.terms.identity_term import IdentityTerm
     from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
     if all(isinstance(term, (SinglePauliTerm, IdentityTerm)) for term in hamiltonian_terms):
-        # Extract all the terms as {pauli_string: coefficient}
+        # Extract the non-identity terms as {pauli_string: coefficient}
+        identity_terms = [term for term in hamiltonian_terms if isinstance(term, IdentityTerm)]
         pauli_strings = {pstr.to_dense(): coeff
                          for term in hamiltonian_terms
+                         if not isinstance(term, IdentityTerm)
                          for pstr, coeff in term.to_pauli_strings().items()}
         # Sort terms
         pauli_strings = reorder_paulis(pauli_strings, config_unitary.ordering_method)
-        # Repack terms back to SinglePauliTerm / IdentityTerm
-        hamiltonian_terms = [pauli_term(dense, coeff) for dense, coeff in pauli_strings.items()]
+        # Repack terms back to SinglePauliTerm, then add the identity
+        hamiltonian_terms = ([pauli_term(dense, coeff) for dense, coeff in pauli_strings.items()]
+                             + identity_terms)
     else:
         logger.warning("***TERM ORDERING WARNING***\nNot all Hamiltonian terms are of type "
                        "SinglePauliTerm or IdentityTerm.  Unable to sort terms.  Term ordering "
@@ -442,6 +448,8 @@ def encode_ramped_trotter(
     else:  # 'original'
         from qhat.common.trotter_original import build_ramped_trotterized_unitary
         # Original implementation doesn't support combine_terms or tensor_contraction_method parameters
+        # This deprecated implementation still Trotterizes the identity like any other term
+        # (repeated every ramp and step) instead of factoring it out.
         return build_ramped_trotterized_unitary(
                 ((pstr.to_dense(), coeff)
                  for term in hamiltonian_terms
