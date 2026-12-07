@@ -16,9 +16,9 @@ class IdentityTerm(BaseTerm):
     """The identity times a real coefficient, c*I, as a term in a Hamiltonian.
 
     The identity is its own type so that every identity contribution combines into one term, which
-    can be handled specially (it commutes with everything).  Other term types, such as
-    `SinglePauliTerm`, reject the identity; use `pauli_term` to build the right type from incoming
-    data.
+    can be handled specially (it commutes with everything).  Other term types reject the identity;
+    use a term factor to build the right type from incoming data (see SinglePauliTerm for an
+    example of how to handle this).
 
     Immutable, with equality and hash based on the number of qubits and the coefficient.
 
