@@ -146,18 +146,6 @@ class Hamiltonian:
         commutative, the order does matter because some methods will transform the terms into
         time-evolution operators that multiply together, and time-evolution operators are not
         commutative under multiplication.
-
-        This is the one place where like terms are combined (see "Combining like terms" in
-        `BaseTerm`):
-        -- Terms with equal `operator_key()` are summed with `combine_with`, and the combined term
-           takes the position of its first occurrence.
-        -- The `IdentityTerm`, if any, is moved to the front.  It commutes with every other term,
-           so the product of evolution operators is unchanged.
-        -- A combined term is dropped if its spectral norm is at most `DEFAULT_RTOL` times the
-           largest spectral norm of the terms that were combined into it, so +P and -P cancel up to
-           round-off.  For a single term, only an exact zero is dropped.
-        Raises ValueError if no terms remain or only the identity remains, TypeError if a term is
-        not a `BaseTerm`, and ValueError if a term has the wrong number of qubits.
         """
         self._terms = _combine_like_terms(terms, num_qubits)
         self._num_qubits = num_qubits
@@ -170,7 +158,7 @@ class Hamiltonian:
         return self._num_qubits
     def terms(self):
         """
-        Returns the terms in the Hamiltonian as a tuple, in order, after combining like terms.
+        Returns the terms in the Hamiltonian as a tuple, in order.
         """
         return self._terms
     def core_operator(self):
