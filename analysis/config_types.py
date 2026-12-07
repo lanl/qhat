@@ -163,8 +163,8 @@ class UnitaryConfiguration(ConfigurationBase):
                 f"phase_scale_factor must be positive, got {self.phase_scale_factor}")
         if self.phase_scale_factor < 1.0:
             logger.warning(
-                f"phase_scale_factor = {self.phase_scale_factor} < 1.0 will map eigenvalue phases "
-                f"outside the range [-π, π], which may cause phase wrapping issues. "
+                f"phase_scale_factor = {self.phase_scale_factor} < 1.0 makes the energy window "
+                f"span more than one phase turn, so energies near its edges alias. "
                 f"Values >= 1.0 are recommended (default: 1.01).")
         # Validate tensor_contraction_method
         if self.tensor_contraction_method is not None:
@@ -273,7 +273,8 @@ class AnalysisConfiguration(ConfigurationBase):
         # Compute error based on reference state(s)
         self.error_state_inputs = None
     # Write an operator to a file
-    def save_operator_to_file(self, filename, source, operator_type, energy_shifted, representation):
+    def save_operator_to_file(self, filename, source, operator_type, representation,
+                              energy_shifted=None):
         """
         Request saving an operator to file.
 
@@ -292,14 +293,13 @@ class AnalysisConfiguration(ConfigurationBase):
             Which operator form to save
             'hamiltonian' = Hamiltonian matrix H (or its eigenbasis)
             'time_evolution' = Time-evolution operator U = exp(-i*H*t) (or its eigenbasis)
-        energy_shifted : bool
-            Whether to include energy shift
-            False = physical energy scale (can have negative eigenvalues)
-            True = QPE energy scale (all eigenvalues positive)
         representation : {'matrix', 'eigendecomposition'}
             How to store the operator
             'matrix' = full matrix representation
             'eigendecomposition' = eigenenergies and eigenvectors
+        energy_shifted : None
+            Removed.  Operators are always the physical operator; passing anything but None
+            raises a ValueError.
 
         Output for representation='eigendecomposition' contains:
             eigenenergies : ndarray
@@ -307,7 +307,7 @@ class AnalysisConfiguration(ConfigurationBase):
             eigenvectors : ndarray
                 Eigenvectors (columns correspond to eigenvalues)
             metadata : dict
-                source, operator_type, energy_shifted, timestamp, dimension
+                source, operator_type, timestamp, dimension
 
         Examples
         --------
@@ -316,21 +316,23 @@ class AnalysisConfiguration(ConfigurationBase):
         ...     filename='H_exact.npz',
         ...     source='exact',
         ...     operator_type='hamiltonian',
-        ...     energy_shifted=False,
         ...     representation='matrix'
         ... )
 
-        >>> # Save approximate time-evolution operator (shifted for QPE) as eigendecomposition
+        >>> # Save approximate time-evolution operator as eigendecomposition
         >>> analysis.save_operator_to_file(
         ...     filename='U_approx_eig.npz',
         ...     source='approximate',
         ...     operator_type='time_evolution',
-        ...     energy_shifted=True,
         ...     representation='eigendecomposition'
         ... )
         """
+        if energy_shifted is not None:
+            raise ValueError(
+                "energy_shifted was removed; operator outputs are always the physical operator.")
+
         # Validate inputs
-        self._validate_output_request(filename, source, operator_type, energy_shifted, representation)
+        self._validate_output_request(filename, source, operator_type, representation)
 
         # Store request
         # TODO: Deduplicate
@@ -338,11 +340,10 @@ class AnalysisConfiguration(ConfigurationBase):
             'filename': filename,
             'source': source,
             'operator_type': operator_type,
-            'energy_shifted': energy_shifted,
             'representation': representation
         })
 
-    def _validate_output_request(self, filename, source, operator_type, energy_shifted, representation):
+    def _validate_output_request(self, filename, source, operator_type, representation):
         """Validate output request parameters."""
         valid_sources = ['exact', 'approximate']
         valid_operator_types = ['hamiltonian', 'time_evolution']
@@ -355,10 +356,6 @@ class AnalysisConfiguration(ConfigurationBase):
         if operator_type not in valid_operator_types:
             raise ValueError(
                 f"operator_type must be one of {valid_operator_types}, got '{operator_type}'"
-            )
-        if not isinstance(energy_shifted, bool):
-            raise TypeError(
-                f"energy_shifted must be a boolean, got {type(energy_shifted).__name__}"
             )
         if representation not in valid_representations:
             raise ValueError(

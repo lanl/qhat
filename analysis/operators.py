@@ -2,8 +2,13 @@
 Unified representation of quantum operators with lazy conversion between forms.
 
 This module provides the OperatorRepresentation class for managing quantum operators
-that can be represented as either Hamiltonians or time-evolution operators, with or
-without energy shifts, in various computational representations (dense matrices, eigendecompositions).
+that can be represented as either Hamiltonians or time-evolution operators, in various
+computational representations (dense matrices, eigendecompositions).
+
+Hamiltonians are always physical (never shifted).  Converting U = exp(-i H t) back to H only
+determines each energy modulo 2 pi / t, so the conversion picks the one inside a window of that
+width centered on `energy_center`.  For example, with t = 1 and energy_center = 10, the phase
+exp(-i 10.5) converts to 10.5, not 10.5 - 2 pi.
 
 Phase 2 scope: Dense matrices and eigendecompositions only.
 Phase 3 scope: Matrix-free operators (LinearOperator).
@@ -27,7 +32,6 @@ class OperatorRepresentation:
 
     Represents a quantum operator that can be viewed as:
     - Hamiltonian H or time-evolution operator U = exp(-i*H*t)
-    - Energy-shifted or unshifted
     - Dense matrix or eigendecomposition
 
     Internal storage: Stores original data and caches converted forms.
@@ -43,15 +47,13 @@ class OperatorRepresentation:
     >>> exact_op = OperatorRepresentation(
     ...     data=H_exact,
     ...     operator_type='hamiltonian',
-    ...     energy_shifted=False,
     ...     representation='dense_matrix',
     ...     tevol_hbar=1.0
     ... )
     >>>
-    >>> # Get as unshifted time-evolution operator
+    >>> # Get as time-evolution operator
     >>> U_exact = exact_op.get(
     ...     operator_type='time_evolution',
-    ...     energy_shifted=False,
     ...     representation='dense_matrix'
     ... )
     >>>
@@ -68,10 +70,9 @@ class OperatorRepresentation:
         self,
         data: Union[np.ndarray, Dict],
         operator_type: Literal['hamiltonian', 'time_evolution'],
-        energy_shifted: bool = False,
         representation: Literal['dense_matrix', 'eigendecomposition'] = 'dense_matrix',
         tevol_hbar: Optional[float] = None,
-        energy_shift: float = 0.0,
+        energy_center: float = 0.0,
     ):
         """
         Initialize from a known representation.
@@ -84,14 +85,13 @@ class OperatorRepresentation:
             - If representation='eigendecomposition': dict with keys 'eigenvalues', 'eigenvectors'
         operator_type : {'hamiltonian', 'time_evolution'}
             Whether this data represents a Hamiltonian H or time-evolution operator U
-        energy_shifted : bool, optional
-            Whether this representation includes an energy shift (default: False)
         representation : {'dense_matrix', 'eigendecomposition'}, optional
             The form of the input data (default: 'dense_matrix')
         tevol_hbar: float, optional
             Time evolution parameter t, required for converting between H and U
-        energy_shift : float, optional
-            Energy shift value E (default: 0.0, meaning no shift)
+        energy_center : float, optional
+            Center E_c of the energy window used to unwrap phases when converting U to H
+            (default: 0.0).  Normally the midpoint of the QPE energy window.
 
         Raises
         ------
@@ -101,12 +101,11 @@ class OperatorRepresentation:
         # Store original specification
         self._original_data = data
         self._original_type = operator_type
-        self._original_shifted = energy_shifted
         self._original_repr = representation
 
         # Store parameters
         self.tevol_hbar = tevol_hbar
-        self.energy_shift = energy_shift
+        self.energy_center = energy_center
 
         # Validate data format
         if representation == 'dense_matrix':
@@ -130,11 +129,11 @@ class OperatorRepresentation:
                     "Eigendecomposition dict must contain 'eigenvalues' and 'eigenvectors' keys"
                 )
 
-        # Initialize cache: maps (operator_type, energy_shifted, representation) -> data
+        # Initialize cache: maps (operator_type, representation) -> data
         self._cache: Dict[tuple, Union[np.ndarray, Dict]] = {}
 
         # Store original in cache
-        cache_key = (operator_type, energy_shifted, representation)
+        cache_key = (operator_type, representation)
         self._cache[cache_key] = data
 
         # Get matrix dimension for logging
@@ -145,14 +144,13 @@ class OperatorRepresentation:
 
         logger.debug(
             f"OperatorRepresentation created: type={operator_type}, "
-            f"shifted={energy_shifted}, repr={representation}, dim={dim}, "
-            f"timestep/hbar={tevol_hbar}, E_shift={energy_shift}"
+            f"repr={representation}, dim={dim}, "
+            f"timestep/hbar={tevol_hbar}, E_center={energy_center}"
         )
 
     def get(
         self,
         operator_type: Optional[Literal['hamiltonian', 'time_evolution']] = None,
-        energy_shifted: Optional[bool] = None,
         representation: Optional[Literal['dense_matrix', 'eigendecomposition']] = None
     ) -> Union[np.ndarray, Dict]:
         """
@@ -162,8 +160,6 @@ class OperatorRepresentation:
         ----------
         operator_type : {'hamiltonian', 'time_evolution'}, optional
             Desired operator type. If None, keeps current type.
-        energy_shifted : bool, optional
-            Whether to include energy shift. If None, keeps current shift state.
         representation : {'dense_matrix', 'eigendecomposition'}, optional
             Desired representation. If None, keeps current representation.
 
@@ -186,36 +182,33 @@ class OperatorRepresentation:
         # Use original values if not specified
         if operator_type is None:
             operator_type = self._original_type
-        if energy_shifted is None:
-            energy_shifted = self._original_shifted
         if representation is None:
             representation = self._original_repr
 
         # Check cache
-        cache_key = (operator_type, energy_shifted, representation)
+        cache_key = (operator_type, representation)
         if cache_key in self._cache:
             logger.debug(
                 f"OperatorRepresentation.get() cache hit: "
-                f"type={operator_type}, shifted={energy_shifted}, repr={representation}"
+                f"type={operator_type}, repr={representation}"
             )
             return self._cache[cache_key]
 
         logger.verbose(
             f"OperatorRepresentation.get() cache miss - converting: "
-            f"from (type={self._original_type}, shifted={self._original_shifted}, repr={self._original_repr}) "
-            f"to (type={operator_type}, shifted={energy_shifted}, repr={representation})"
+            f"from (type={self._original_type}, repr={self._original_repr}) "
+            f"to (type={operator_type}, repr={representation})"
         )
 
         # Need to convert - strategy: convert through eigendecomposition (universal intermediate)
         # Path: current form -> eigendecomp -> target form
 
-        # Step 1: Get eigendecomposition in current operator_type and energy_shifted state
-        # Start from original, convert operator_type and energy_shift at eigenvalue level
+        # Step 1: Get eigendecomposition in the original operator_type
+        # Start from original, convert operator_type at eigenvalue level
 
         # Get eigendecomposition (may need to compute it)
         eigendata = self._get_eigendecomposition(
             self._original_type,
-            self._original_shifted,
             self._original_repr,
             self._original_data
         )
@@ -223,23 +216,16 @@ class OperatorRepresentation:
         eigenvalues = eigendata['eigenvalues'].copy()  # Copy so we don't modify cache
         eigenvectors = eigendata['eigenvectors']
 
-        # Step 2: Convert eigenvalues to desired operator_type and energy_shifted state
-        needs_conversion = (
-            self._original_type != operator_type or
-            self._original_shifted != energy_shifted
-        )
-        if needs_conversion:
+        # Step 2: Convert eigenvalues to desired operator_type
+        if self._original_type != operator_type:
             logger.debug(
                 f"Converting eigenvalues: "
-                f"from (type={self._original_type}, shifted={self._original_shifted}) "
-                f"to (type={operator_type}, shifted={energy_shifted})"
+                f"from type={self._original_type} to type={operator_type}"
             )
         eigenvalues = self._convert_eigenvalues(
             eigenvalues,
             from_type=self._original_type.lower(),
-            from_shifted=self._original_shifted,
-            to_type=operator_type.lower(),
-            to_shifted=energy_shifted
+            to_type=operator_type.lower()
         )
 
         # Step 3: Convert to desired representation
@@ -254,7 +240,7 @@ class OperatorRepresentation:
             # For general matrices (from eig), V is not necessarily unitary, so we must use V^(-1)
             logger.debug(
                 f"Reconstructing dense matrix from eigendecomposition: "
-                f"type={operator_type}, shifted={energy_shifted}, dim={len(eigenvalues)}"
+                f"type={operator_type}, dim={len(eigenvalues)}"
             )
             if operator_type == 'hamiltonian':
                 # Eigenvectors from eigh are orthonormal, use V† (faster)
@@ -267,14 +253,13 @@ class OperatorRepresentation:
         self._cache[cache_key] = result
         logger.verbose(
             f"Conversion complete and cached: "
-            f"type={operator_type}, shifted={energy_shifted}, repr={representation}"
+            f"type={operator_type}, repr={representation}"
         )
         return result
 
     def _get_eigendecomposition(
         self,
         operator_type: str,
-        energy_shifted: bool,
         representation: str,
         data: Union[np.ndarray, Dict]
     ) -> Dict:
@@ -283,36 +268,36 @@ class OperatorRepresentation:
 
         Returns dict with 'eigenvalues' and 'eigenvectors' keys.
         """
-        cache_key = (operator_type, energy_shifted, 'eigendecomposition')
+        cache_key = (operator_type, 'eigendecomposition')
         if cache_key in self._cache:
             logger.debug(
-                f"Eigendecomposition cache hit: type={operator_type}, shifted={energy_shifted}"
+                f"Eigendecomposition cache hit: type={operator_type}"
             )
             return self._cache[cache_key]
 
         if representation == 'eigendecomposition':
             # Already have it
             logger.debug(
-                f"Eigendecomposition already available: type={operator_type}, shifted={energy_shifted}"
+                f"Eigendecomposition already available: type={operator_type}"
             )
             return data
 
         # Need to compute eigendecomposition from dense matrix
         dim = data.shape[0]
         if operator_type == 'hamiltonian':
-            # Hamiltonians (shifted or unshifted) are Hermitian, use eigh
+            # Hamiltonians are Hermitian, use eigh
             # IMPORTANT: Must use eigh (not eig) for Hermitian matrices to get
             # properly orthonormal eigenvectors. Using eig() causes reconstruction errors.
             logger.verbose(
                 f"Computing eigendecomposition (eigh): type={operator_type}, "
-                f"shifted={energy_shifted}, dim={dim} [O(N³) operation]"
+                f"dim={dim} [O(N³) operation]"
             )
             eigenvalues, eigenvectors = scipy.linalg.eigh(data)
         else:
             # Time-evolution operators - use general eig
             logger.verbose(
                 f"Computing eigendecomposition (eig): type={operator_type}, "
-                f"shifted={energy_shifted}, dim={dim} [O(N³) operation]"
+                f"dim={dim} [O(N³) operation]"
             )
             eigenvalues, eigenvectors = scipy.linalg.eig(data)
 
@@ -323,7 +308,7 @@ class OperatorRepresentation:
 
         self._cache[cache_key] = result
         logger.verbose(
-            f"Eigendecomposition computed and cached: type={operator_type}, shifted={energy_shifted}"
+            f"Eigendecomposition computed and cached: type={operator_type}"
         )
         return result
 
@@ -331,61 +316,20 @@ class OperatorRepresentation:
         self,
         eigenvalues: np.ndarray,
         from_type: str,
-        from_shifted: bool,
-        to_type: str,
-        to_shifted: bool
+        to_type: str
     ) -> np.ndarray:
         """
-        Convert eigenvalues between different operator representations.
+        Convert eigenvalues between 'hamiltonian' and 'time_evolution'.
 
-        Conversion path:
-        1. Apply energy shift if not present: λ_unshifted → λ_shifted
-        2. Convert operator type: H ↔ U or U ↔ H
-        3. Remove energy shift if not desired: λ_shifted → λ_unshifted
-
-        The energy shift centers eigenvalues around zero, placing them in the range
-        [-dE, +dE] where dE is the one-norm bound. With tevol_hbar t/ℏ = π/(s·dE) where
-        s is the phase_scale_factor (default 1.01), this maps shifted eigenvalues to
-        phases in approximately [-π/s, +π/s]. This ensures phases never hit exactly ±π
-        (avoiding aliasing ambiguity) while matching np.angle()'s output range directly.
-        This eliminates the need for phase wrapping and correctly handles the logarithm
-        branch cut.
-
-        Parameters
-        ----------
-        eigenvalues : np.ndarray
-            Input eigenvalues
-        from_type : str
-            Source operator type ('hamiltonian' or 'time_evolution')
-        from_shifted : bool
-            Whether source eigenvalues include energy shift
-        to_type : str
-            Target operator type
-        to_shifted : bool
-            Whether target eigenvalues should include energy shift
-
-        Returns
-        -------
-        np.ndarray
-            Converted eigenvalues
+        H -> U is lambda = exp(-i E t).  U -> H returns the energy inside the window
+        [E_c - pi/t, E_c + pi/t), where E_c is `energy_center`.  Same-type conversion returns the
+        values unchanged.
         """
         result = eigenvalues.copy()
-
-        # Step 1: Apply energy shift if not present (go to shifted state)
-        if not from_shifted:
-            result = self._apply_energy_shift(result, from_type)
-
-        # Step 2: Convert operator type (both shifted at this point)
-        if from_type != to_type:
-            if from_type == 'hamiltonian' and to_type == 'time_evolution':
-                result = self._hamiltonian_to_time_evolution(result)
-            elif from_type == 'time_evolution' and to_type == 'hamiltonian':
-                result = self._time_evolution_to_hamiltonian(result)
-
-        # Step 3: Remove energy shift if not desired
-        if not to_shifted:
-            result = self._remove_energy_shift(result, to_type)
-
+        if from_type == 'hamiltonian' and to_type == 'time_evolution':
+            result = self._hamiltonian_to_time_evolution(result)
+        elif from_type == 'time_evolution' and to_type == 'hamiltonian':
+            result = self._time_evolution_to_hamiltonian(result)
         return result
 
     def _hamiltonian_to_time_evolution(self, eigenvalues: np.ndarray) -> np.ndarray:
@@ -402,55 +346,21 @@ class OperatorRepresentation:
 
     def _time_evolution_to_hamiltonian(self, eigenvalues: np.ndarray) -> np.ndarray:
         """
-        Convert time-evolution eigenvalues to Hamiltonian eigenvalues.
+        Convert time-evolution eigenvalues to Hamiltonian eigenvalues, unwrapped around E_c.
 
-        For U = exp(-i*H*t/ℏ) with eigenvalue λ_U = exp(i*θ), we have:
-            exp(i*θ) = exp(-i*E*t/ℏ)
-        where E is the Hamiltonian eigenvalue. Thus:
-            θ = -E*t/ℏ (mod 2π)
-            E = -θ*ℏ/t
+        The phase of exp(-i E t) fixes E only modulo 2 pi / t.  We rotate by E_c first, so that
+        E = E_c lands at angle 0, and then take the principal angle:
 
-        We use θ = angle(λ_U) ∈ (-π, π] from the principal branch of the logarithm.
+            E = E_c - angle(λ_U * exp(i E_c t)) / t,    in [E_c - pi/t, E_c + pi/t)
 
-        The Hamiltonian is energy-shifted to center eigenvalues around zero, placing
-        them in the range [-dE, +dE] where dE is the one-norm bound. With tevol_hbar
-        t/ℏ = π/(s·dE) where s is the phase_scale_factor (default 1.01), this maps
-        eigenvalues to phases in approximately [-π/s, +π/s], ensuring they never hit
-        exactly ±π (avoiding aliasing ambiguity). This matches the output range of
-        np.angle() directly - no phase wrapping needed!
+        Example: t = 1, E_c = 10, λ_U = exp(-i 10.5) gives angle(exp(-i 0.5)) = -0.5, so E = 10.5.
+        The QPE energy window [lo, hi) has width 2 pi / (s t) with s >= 1 and midpoint E_c, so it
+        lies inside this interval and every energy in it is recovered exactly.
         """
         if self.tevol_hbar is None:
             raise ValueError(
                 "Conversion from time-evolution to Hamiltonian operator requires tevol_hbar"
             )
-
-        # Extract phase angle: θ = angle(U) ∈ (-π, π]
-        # Since U = exp(-i*E*t/ℏ), we have E = -θ*ℏ/t
-        phase = -1 * np.angle(eigenvalues)
-
-        # Convert phase angle to energy eigenvalue (no wrapping needed!)
-        H_eigen = phase / self.tevol_hbar
-
-        # ensure Hamiltonian eigenvalues are real
-        assert(all(abs(H_eigen.imag) < 1.0e-9 * abs(H_eigen)))
-        return H_eigen.real
-
-    def _apply_energy_shift(self, eigenvalues: np.ndarray, operator_type: str) -> np.ndarray:
-        """
-        Apply energy shift to eigenvalues.
-        """
-        if operator_type == 'hamiltonian':
-            return eigenvalues + self.energy_shift
-        else:  # time_evolution
-            phase_factor = np.exp(-1j * self.energy_shift * self.tevol_hbar)
-            return phase_factor * eigenvalues
-
-    def _remove_energy_shift(self, eigenvalues: np.ndarray, operator_type: str) -> np.ndarray:
-        """
-        Remove energy shift from eigenvalues (inverse of _apply_energy_shift).
-        """
-        if operator_type == 'hamiltonian':
-            return eigenvalues - self.energy_shift
-        else:  # time_evolution
-            phase_factor = np.exp(1j * self.energy_shift * self.tevol_hbar)
-            return phase_factor * eigenvalues
+        t = self.tevol_hbar
+        angle = np.angle(eigenvalues * np.exp(1j * self.energy_center * t))
+        return self.energy_center - angle / t

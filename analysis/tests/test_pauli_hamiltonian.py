@@ -148,63 +148,6 @@ class TestFromPauliStrings:
         assert dense_pauli_dict(H) == {"XYZI": pytest.approx(0.15)}
         assert len(H.terms()) == 1
 
-    def test_energy_shift_dense(self):
-        """Test energy shift with dense format."""
-        data = {"IIII": 1.0, "XIII": 0.5}
-        H = Hamiltonian.from_pauli_strings(data, 4)
-        H.shift_energy(2.5)
-        result = dense_pauli_dict(H)
-        assert result["IIII"] == 3.5
-        assert result["XIII"] == 0.5
-
-    def test_energy_shift_sparse(self):
-        """Test energy shift with sparse format."""
-        data = {tuple(): 1.0, ((0, 'X'),): 0.5}
-        H = Hamiltonian.from_pauli_strings(data, 4)
-        H.shift_energy(2.5)
-        result = sparse_pauli_dict(H)
-        assert result[tuple()] == 3.5
-        assert result[((0, 'X'),)] == 0.5
-
-    def test_energy_shift_adds_identity(self):
-        """Test that energy shift adds identity term if not present."""
-        data = {"XIII": 0.5}
-        H = Hamiltonian.from_pauli_strings(data, 4)
-        H.shift_energy(2.5)
-        result = dense_pauli_dict(H)
-        assert result["IIII"] == 2.5
-        assert result["XIII"] == 0.5
-
-    def test_energy_shift_cancelling_identity_drops_term(self):
-        """Test that shifting away the whole identity coefficient removes the identity term."""
-        data = {"IIII": 1.0, "XIII": 0.5}
-        H = Hamiltonian.from_pauli_strings(data, 4)
-        H.shift_energy(-1.0)
-        assert dense_pauli_dict(H) == {"XIII": 0.5}
-
-    def test_energy_shift_total(self):
-        """Test that the cumulative energy shift is tracked."""
-        H = Hamiltonian.from_pauli_strings({"IIII": 1.0, "XIII": 0.5}, 4)
-        H.shift_energy(2.5)
-        H.shift_energy(-0.5)
-        assert H.total_energy_shift() == 2.0
-
-    def test_energy_shift_leaves_existing_terms_unchanged(self):
-        """Terms are immutable, so a shift replaces the identity term instead of editing it."""
-        H = Hamiltonian.from_pauli_strings({"IIII": 1.0, "XIII": 0.5}, 4)
-        before = list(H.terms())
-        trotter = Trotterization.from_method(before, "second order", time=1.0, num_steps=2)
-
-        H.shift_energy(2.5)
-
-        assert dense_pauli_dict(H) == {"IIII": 3.5, "XIII": 0.5}
-        assert [term.coefficient for term in before] == [1.0, 0.5]
-        # Trotterization moves the identity out of the sequence, into its identity factor
-        assert [term.coefficient for term in trotter.hamiltonian_terms] == [0.5]
-        assert trotter.identity_factor.coefficient == 1.0
-        assert H.terms()[0] is not before[0]
-
-
 # ==================================================================================
 # Test: File loading
 # ==================================================================================
@@ -546,20 +489,6 @@ class TestHamiltonianIntegration:
         assert abs(bounds[0] - (identity - dE)) < 1e-10
         assert abs(bounds[1] - (identity + dE)) < 1e-10
 
-    def test_energy_shift(self, sample_hamiltonian):
-        """Test energy shift functionality."""
-        H, _, _ = sample_hamiltonian
-
-        pauli_before = sparse_pauli_dict(H)
-        identity_before = pauli_before[tuple()]
-
-        H.shift_energy(10.0)
-
-        pauli_after = sparse_pauli_dict(H)
-        identity_after = pauli_after[tuple()]
-
-        assert abs(identity_after - identity_before - 10.0) < 1e-10
-
     def test_terms(self, sample_hamiltonian):
         """Test getting the terms of the Hamiltonian."""
         H, _, _ = sample_hamiltonian
@@ -803,32 +732,3 @@ class TestCombineLikeTerms:
         np.testing.assert_allclose(H.to_dense_matrix(), expected, atol=1e-14)
 
 
-class TestShiftEnergyCombining:
-    """Test that shift_energy goes through the same combining as the constructor."""
-
-    def test_adds_identity_at_front(self):
-        H = Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("ZZ", 1.0)], 2)
-        H.shift_energy(2.0)
-        assert H.terms() == (IdentityTerm(2, 2.0), SinglePauliTerm("XI", 0.5),
-                             SinglePauliTerm("ZZ", 1.0))
-        assert H.total_energy_shift() == 2.0
-
-    def test_adjusts_existing_identity(self):
-        H = Hamiltonian([SinglePauliTerm("XI", 0.5), IdentityTerm(2, 1.0)], 2)
-        H.shift_energy(2.0)
-        assert H.terms() == (IdentityTerm(2, 3.0), SinglePauliTerm("XI", 0.5))
-
-    def test_exact_cancellation_drops_identity(self):
-        H = Hamiltonian([IdentityTerm(2, 1.0), SinglePauliTerm("XI", 0.5)], 2)
-        H.shift_energy(-1.0)
-        assert H.terms() == (SinglePauliTerm("XI", 0.5),)
-
-    def test_cancellation_within_tolerance_drops_identity(self):
-        H = Hamiltonian([IdentityTerm(2, 1.0), SinglePauliTerm("XI", 0.5)], 2)
-        H.shift_energy(-(1.0 - 0.5 * DEFAULT_RTOL))
-        assert H.terms() == (SinglePauliTerm("XI", 0.5),)
-
-    def test_zero_shift_without_identity_adds_nothing(self):
-        H = Hamiltonian([SinglePauliTerm("XI", 0.5)], 2)
-        H.shift_energy(0.0)
-        assert H.terms() == (SinglePauliTerm("XI", 0.5),)

@@ -41,7 +41,6 @@ def create_identical_operator_representations(t=1.0):
     exact_op = OperatorRepresentation(
         data=H,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=t
     )
@@ -49,7 +48,6 @@ def create_identical_operator_representations(t=1.0):
     approx_op = OperatorRepresentation(
         data=H,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=t
     )
@@ -69,7 +67,6 @@ def create_different_operator_representations(t=1.0):
     exact_op = OperatorRepresentation(
         data=H_exact,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=t
     )
@@ -77,7 +74,6 @@ def create_different_operator_representations(t=1.0):
     approx_op = OperatorRepresentation(
         data=H_approx,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=t
     )
@@ -108,7 +104,6 @@ def test_eigenenergy_error_zero_when_identical():
             exact_op = OperatorRepresentation(
                 data=eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )
@@ -116,7 +111,6 @@ def test_eigenenergy_error_zero_when_identical():
             approx_op = OperatorRepresentation(
                 data=eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )
@@ -163,7 +157,6 @@ def test_eigenenergy_error_nonzero_when_different():
             exact_op = OperatorRepresentation(
                 data=exact_eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )
@@ -171,7 +164,6 @@ def test_eigenenergy_error_nonzero_when_different():
             approx_op = OperatorRepresentation(
                 data=approx_eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )
@@ -224,7 +216,6 @@ def test_eigenvalue_relative_error():
             exact_op = OperatorRepresentation(
                 data=exact_eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )
@@ -232,7 +223,6 @@ def test_eigenvalue_relative_error():
             approx_op = OperatorRepresentation(
                 data=approx_eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )
@@ -284,7 +274,6 @@ def test_frobenius_norm_zero_when_identical():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             assert 'matrix_frobenius_error' in results
@@ -313,7 +302,6 @@ def test_frobenius_norm_nonzero_when_different():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             assert 'matrix_frobenius_error' in results
@@ -343,7 +331,6 @@ def test_spectral_norm_zero_when_identical():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             assert 'matrix_spectral_error' in results
@@ -372,7 +359,6 @@ def test_spectral_norm_nonzero_when_different():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             assert 'matrix_spectral_error' in results
@@ -402,7 +388,6 @@ def test_both_matrix_norms():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             # Both should be present
@@ -433,7 +418,6 @@ def test_invalid_matrix_norm_type():
                     exact_op=exact_op,
                     approx_op=approx_op,
                     timestep=t,
-                    energy_shift=0.0
                 )
             finally:
                 os.chdir(original_dir)
@@ -466,7 +450,6 @@ def test_state_error_zero_when_identical():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             assert 'state_errors' in results
@@ -500,7 +483,6 @@ def test_state_error_nonzero_when_different():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             assert 'state_errors' in results
@@ -538,7 +520,6 @@ def test_state_error_multiple_states():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             assert 'state_errors' in results
@@ -561,7 +542,6 @@ def test_state_relative_error():
     exact_op = OperatorRepresentation(
         data=H_exact,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=t
     )
@@ -569,7 +549,6 @@ def test_state_relative_error():
     approx_op = OperatorRepresentation(
         data=H_approx,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=t
     )
@@ -590,7 +569,6 @@ def test_state_relative_error():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             # Check that error is computed (specific value depends on the time evolution)
@@ -608,7 +586,6 @@ def test_missing_state_file():
     exact_op = OperatorRepresentation(
         data=matrix,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=1.0
     )
@@ -616,7 +593,6 @@ def test_missing_state_file():
     approx_op = OperatorRepresentation(
         data=matrix,
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=1.0
     )
@@ -666,7 +642,6 @@ def test_all_error_types_together():
             exact_op = OperatorRepresentation(
                 data=H_exact,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='dense_matrix',
                 tevol_hbar=t
             )
@@ -674,7 +649,6 @@ def test_all_error_types_together():
             approx_op = OperatorRepresentation(
                 data=H_approx,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='dense_matrix',
                 tevol_hbar=t
             )
@@ -690,7 +664,6 @@ def test_all_error_types_together():
                 exact_op=exact_op,
                 approx_op=approx_op,
                 timestep=t,
-                energy_shift=0.0
             )
 
             # Verify all three types present
@@ -720,7 +693,6 @@ def test_error_output_file_created():
             exact_op = OperatorRepresentation(
                 data=eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )
@@ -728,7 +700,6 @@ def test_error_output_file_created():
             approx_op = OperatorRepresentation(
                 data=eigendata,
                 operator_type='hamiltonian',
-                energy_shifted=False,
                 representation='eigendecomposition',
                 tevol_hbar=1.0
             )

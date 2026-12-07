@@ -90,11 +90,6 @@ class TestLoading:
         _, H = load(tmp_path, ecore=np.array(1.0 + 0j), h1e=h1, eri=h2)
         assert H.core_operator().constant == 1.0
 
-    def test_rejects_complex_energy_shift(self, complex_hamiltonian):
-        _, H = complex_hamiltonian
-        with pytest.raises(ValueError, match="energy shift must be real"):
-            H.shift_energy(1.0 + 0.1j)
-
 
 class TestNoComplexWarnings:
     """Run the ramped-Trotter + QPE sizing path with ComplexWarning turned into an error."""
@@ -106,13 +101,11 @@ class TestNoComplexWarnings:
             warnings.simplefilter("error", np.exceptions.ComplexWarning)
 
             lo, hi = H.compute_initial_energy_bounds(config_ham)
-            E0 = (lo + hi) / 2
-            H.shift_energy(-E0)
             config_alg = AlgorithmConfiguration()
             config_alg.method = "QPE: qhat flexible"
             config_alg.energy_error = energy_error
             config_alg.probability_of_failure = 0.1
-            lo, hi = qpe_energy_window(config_alg, lo - E0, hi - E0)
+            lo, hi = qpe_energy_window(config_alg, lo, hi)
             tevol_hbar = 2 * math.pi / (hi - lo)
             assert type(tevol_hbar) is float
 

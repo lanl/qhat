@@ -120,7 +120,6 @@ def test_convert_unitary_eigenvalues_simple():
     op = OperatorRepresentation(
         data=U_matrix,
         operator_type='time_evolution',
-        energy_shifted=False,
         representation='dense_matrix',
         tevol_hbar=tevol_hbar
     )
@@ -128,7 +127,6 @@ def test_convert_unitary_eigenvalues_simple():
     # Get Hamiltonian eigendecomposition
     H_eigen = op.get(
         operator_type='hamiltonian',
-        energy_shifted=False,
         representation='eigendecomposition'
     )
 

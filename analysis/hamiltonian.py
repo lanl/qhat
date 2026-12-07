@@ -150,7 +150,6 @@ class Hamiltonian:
         self._terms = _combine_like_terms(terms, num_qubits)
         self._num_qubits = num_qubits
         self._core_operator = core_operator
-        self._energy_shift_total = 0.0
     def num_qubits(self):
         """
         The number of qubits that this Hamiltonian operates on.
@@ -189,48 +188,6 @@ class Hamiltonian:
             for pstr, coeff in term_dict.items():
                 pauli_strings[pstr] = pauli_strings.get(pstr, 0) + coeff
         return pauli_strings
-    def shift_energy(self, dE):
-        """
-        Shifts the energy spectrum of the Hamiltonian by shifting the identity term.
-        """
-        dE = require_real_scalar("energy shift", dE)
-        # Track the cumulative shift for analysis corrections
-        self._energy_shift_total += dE
-        # Update the identity term; it is dropped if the shift cancels it.
-        self._terms = _combine_like_terms(
-            self._terms + (IdentityTerm(self._num_qubits, dE),), self._num_qubits)
-        # TODO: If we can reconstruct the core operator on demand, then we don't need to update it
-        #       here, preventing inconsistencies and eliminating the need to worry if it somehow
-        #       was set to an invalid value.
-        #    -- From Pauli strings, I don't see an easy way to reconstruct the core operator.
-        #       However, right now the only two types of core operator are InteractionOperator and
-        #       MixedFermionBosonOperator, and it's possible that the second-quantization terms may
-        #       store sufficient information to reconstruct those core operators.  If that happens,
-        #       then we could decide whether it's better to drop the core operator and reconstruct
-        #       it on demand or to keep it in the class.
-        if isinstance(self._core_operator, InteractionOperator):
-            t0 = self._core_operator.constant + dE
-            t1 = self._core_operator.one_body_tensor
-            t2 = self._core_operator.two_body_tensor
-            self._core_operator = InteractionOperator(t0, t1, t2)
-        elif isinstance(self._core_operator, MixedFermionBosonOperator):
-            self._core_operator.energy_shift(dE)
-        elif self._core_operator is not None:
-            raise TypeError(
-                "Unable to apply an energy shift a Hamiltonian with core_operator of type "
-                f"\"{type(self._core_operator)}\".")
-    def total_energy_shift(self) -> float:
-        """
-        Get the cumulative energy shift applied to this Hamiltonian.
-
-        This is used by analysis functions to correct eigenvalues and errors
-        for meaningful comparisons between exact and approximate representations.
-
-        Returns:
-            The total energy shift applied via energy_shift() calls
-        """
-        return self._energy_shift_total
-
     def to_dense_matrix(self):
         """
         The sum of the terms as a dense 2^n x 2^n complex matrix, n = `num_qubits()`.
@@ -286,7 +243,7 @@ class Hamiltonian:
         M = sum(term.spectral_midpoint() for term in terms)
         W = sum(term.spectral_half_width() for term in terms)
         logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
-        logger.verbose(f"-- energy shift = {identity_coefficient}")
+        logger.verbose(f"-- identity coefficient = {identity_coefficient}")
         # The norm interval always contains this one, so it is only logged.
         logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, {identity_coefficient + K}]")
         lo = identity_coefficient + M - W

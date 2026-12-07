@@ -37,7 +37,6 @@ def _compute_eigenvalue_errors(exact_op, approx_op) -> dict:
 
     # Get exact H eigendecomposition first (native form for exact_op)
     exact_H_data = exact_op.get(operator_type="Hamiltonian",
-                                 energy_shifted=False,
                                  representation="eigendecomposition")
     exact_H_eigenvalues = exact_H_data["eigenvalues"]
     exact_H_eigenvectors = exact_H_data["eigenvectors"]
@@ -45,14 +44,12 @@ def _compute_eigenvalue_errors(exact_op, approx_op) -> dict:
     # Get exact U eigendecomposition (converted from H, but well-conditioned H→U)
     # H and U share the same eigenvectors (they commute)
     exact_U_data = exact_op.get(operator_type="time_evolution",
-                                 energy_shifted=False,
                                  representation="eigendecomposition")
     exact_U_eigenvalues = exact_U_data["eigenvalues"]
     exact_U_eigenvectors = exact_U_data["eigenvectors"]
 
     # Get approximate U eigendecomposition (native form for approx_op - NO conversion!)
     approx_U_data = approx_op.get(operator_type="time_evolution",
-                                   energy_shifted=False,
                                    representation="eigendecomposition")
     approx_U_eigenvalues = approx_U_data["eigenvalues"]
     approx_U_eigenvectors = approx_U_data["eigenvectors"]
@@ -266,7 +263,6 @@ def error_analysis(
         exact_op,
         approx_op,
         timestep=None,
-        energy_shift=0.0,
         config_general=None) -> dict:
     """
     Compute error metrics comparing exact and approximate representations.
@@ -284,8 +280,6 @@ def error_analysis(
         approx_eigendecomp: Pre-computed approximate eigendecomposition (optional)
         timestep: Time evolution parameter t/ħ (required for matrix/state errors).
                   Used to compute U_exact = exp(-i * H_exact * t) from H_exact.
-        energy_shift: Energy shift E applied to approximate Hamiltonian (default: 0.0).
-                      Used to match global phases: U_exact_shifted = exp(i*E*t) * U_exact.
 
     Returns:
         Dictionary with error metrics
@@ -314,16 +308,14 @@ def error_analysis(
                 "This is an internal error in the operator conversion logic."
             )
 
-        logger.verbose("Converting shifted H to unshifted U, constructing matrix")
+        logger.verbose("Converting H to U, constructing matrix")
         exact_unitary_matrix = exact_op.get(
             operator_type='time_evolution',
-            energy_shifted=False,
             representation='dense_matrix'
         )
-        logger.verbose("Converting shifted U to unshifted U, constructing matrix")
+        logger.verbose("Getting approximate U matrix")
         approx_unitary_matrix = approx_op.get(
             operator_type='time_evolution',
-            energy_shifted=False,
             representation='dense_matrix'
         )
 

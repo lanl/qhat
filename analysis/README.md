@@ -227,15 +227,16 @@ supports
   encode the Hamiltonian into a time-evolution unitary.  It takes the following arguments:
   - `timestep`: If not provided, QHAT will attempt to pick the timestep that provides the most
     efficient algorithm while still preventing aliasing of phases.  Providing a timestep will
-    override this with a user-selected value.
+    override this with a user-selected value; QHAT warns if that value is too large for the
+    energy window (phases would wrap inside the window).
   - `energy_error`: The maximum error allowed from the Trotterization process.  If not provided,
     the script will generate an error.
   - `error_scale`: This option is deprecated.
   - `phase_scale_factor`: (Optional, default: 1.01) Scales the energy range by this factor when
-    computing the time evolution parameter. This ensures eigenvalue phases never hit exactly ±π,
-    avoiding the aliasing ambiguity at the complex exponential's branch cut. Values slightly larger
-    than 1.0 (e.g., 1.01) are recommended. The default maps phases to approximately [-3.11, 3.11]
-    instead of [-π, π].
+    computing the time evolution parameter. This ensures eigenvalue phases, measured from the
+    middle of the energy window, never hit exactly ±π, avoiding the aliasing ambiguity at the
+    complex exponential's branch cut. Values slightly larger than 1.0 (e.g., 1.01) are
+    recommended. The default maps those phases to approximately [-3.11, 3.11] instead of [-π, π].
   - `trotter_implementation`: (Optional) Choose between two Trotter implementations:
     - `"flattened"` (default, recommended): Flattened QHAT implementation with flat expansion and
       optional term combining. Term combining reduces operation count (benefit varies by
@@ -389,9 +390,9 @@ This is useful for:
 - `source`: `'exact'` (computed from the Hamiltonian) or `'approximate'` (computed from the
   approximate unitary encoding of the Hamiltonian)
 - `operator_type`: `'hamiltonian'` for H or `'time_evolution'` for U = exp(-iHt/ℏ)
-- `energy_shifted`: `False` for the physical energy scale or `True` to include the energy-shift
-  applied to reduce the circuit depth
 - `representation`: `'matrix'` or `'eigendecomposition'`
+
+Outputs are always the physical operator, with eigenenergies on the physical energy scale.
 
 **Example (matrix output)**:
 ```python
@@ -399,7 +400,6 @@ analysis.save_operator_to_file(
     filename='H_approx.npz',
     source='approximate',
     operator_type='hamiltonian',
-    energy_shifted=False,
     representation='matrix'
 )
 ```
@@ -410,7 +410,6 @@ analysis.save_operator_to_file(
     filename='H_exact_eig.npz',
     source='exact',
     operator_type='hamiltonian',
-    energy_shifted=False,
     representation='eigendecomposition'
 )
 ```
@@ -435,7 +434,7 @@ allocated.  A matrix-free alternative for larger systems is future work.
   
   - **`enable_eigenvalue_errors`**: Enable eigenenergy comparison (default: False, disabled)
     - **Note**: Parameter name uses "eigenvalue" but specifically compares **eigenenergies**
-      (unshifted H eigenvalues, not U eigenvalues, not energy-shifted)
+      (physical H eigenvalues, not U eigenvalues)
     - Set to `True` to compute errors for ALL eigenstates (full spectrum)
     - Compares eigenenergies element-wise after both are sorted by energy
     - Ground state (exact) compared with ground state (approximate), etc.
@@ -579,11 +578,10 @@ Python scripts, not just key-value lists).
 The `all_analyses.config` file demonstrates every available feature and configuration parameter:
 
 1. **Resource Estimation**: Quantum gate counts, qubit requirements, circuit depth
-2. **Flexible Operator Output**: Save any combination of operator forms (16 different combinations)
+2. **Flexible Operator Output**: Save any combination of operator forms (8 different combinations)
    - Matrix or eigendecomposition representation
    - Exact or approximate operators
    - Hamiltonian or time-evolution form
-   - Unshifted (physical) or shifted (QPE) energy scales
 3. **Full Algorithm Circuit**: Complete algorithm matrix (U_approx for time evolution, QPE circuit
    for QPE)
 4. **Numerical Simulation**: Apply operators to quantum states
