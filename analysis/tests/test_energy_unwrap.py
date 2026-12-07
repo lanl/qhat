@@ -13,8 +13,7 @@ import numpy as np
 import pytest
 import scipy.linalg
 
-from qhat.analysis.config_types import (
-    AnalysisConfiguration, HamiltonianConfiguration, UnitaryConfiguration)
+from qhat.analysis.config_types import HamiltonianConfiguration, UnitaryConfiguration
 from qhat.analysis.hamiltonian import Hamiltonian, get_physical_hamiltonian
 from qhat.analysis.operators import OperatorRepresentation
 from qhat.analysis.unitary import encode_ramped_trotter
@@ -231,27 +230,6 @@ class TestDriverPhysicalEigenvalues:
         self.run_driver(monkeypatch, tmp_path, unitary_options=", timestep=3.7")
         log = (tmp_path / "analysis.log").read_text()
         assert "more than one phase turn" in log
-
-
-# =================================================================================================
-# save_operator_to_file: energy_shifted was removed
-# =================================================================================================
-
-class TestEnergyShiftedRemoved:
-
-    @pytest.mark.parametrize("value", [True, False])
-    def test_energy_shifted_raises(self, value):
-        config = AnalysisConfiguration()
-        with pytest.raises(ValueError, match="energy_shifted was removed"):
-            config.save_operator_to_file("H.npz", "exact", "hamiltonian", "matrix",
-                                         energy_shifted=value)
-        assert config._operator_output_requests == []
-
-    def test_omitting_it_works(self):
-        config = AnalysisConfiguration()
-        config.save_operator_to_file("H.npz", "exact", "hamiltonian", "matrix")
-        assert len(config._operator_output_requests) == 1
-        assert "energy_shifted" not in config._operator_output_requests[0]
 
 
 # =================================================================================================

@@ -273,8 +273,7 @@ class AnalysisConfiguration(ConfigurationBase):
         # Compute error based on reference state(s)
         self.error_state_inputs = None
     # Write an operator to a file
-    def save_operator_to_file(self, filename, source, operator_type, representation,
-                              energy_shifted=None):
+    def save_operator_to_file(self, filename, source, operator_type, representation):
         """
         Request saving an operator to file.
 
@@ -297,9 +296,6 @@ class AnalysisConfiguration(ConfigurationBase):
             How to store the operator
             'matrix' = full matrix representation
             'eigendecomposition' = eigenenergies and eigenvectors
-        energy_shifted : None
-            Removed.  Operators are always the physical operator; passing anything but None
-            raises a ValueError.
 
         Output for representation='eigendecomposition' contains:
             eigenenergies : ndarray
@@ -327,10 +323,6 @@ class AnalysisConfiguration(ConfigurationBase):
         ...     representation='eigendecomposition'
         ... )
         """
-        if energy_shifted is not None:
-            raise ValueError(
-                "energy_shifted was removed; operator outputs are always the physical operator.")
-
         # Validate inputs
         self._validate_output_request(filename, source, operator_type, representation)
 
