@@ -2335,7 +2335,8 @@ class TestIdentityFactor:
     def test_sign_controlled(self, method):
         trotter = self.make(method)
         signed = trotter.sign_controlled()
-        assert signed.identity_factor == SinglePauliTerm("ZIII", -self.C)
+        assert signed.identity_factor == IdentityTerm(3, self.C)
+        assert signed._applied_identity_factor == SinglePauliTerm("ZIII", -self.C)
         u = trotter.tensor_contract()
         expected = np.zeros((16, 16), dtype=complex)
         expected[:8, :8], expected[8:, 8:] = u.conj().T, u
@@ -2346,6 +2347,42 @@ class TestIdentityFactor:
         np.testing.assert_allclose(
             signed.decompose_bloq().tensor_contract(), expected, atol=1e-11)
         assert attrs.evolve(signed) == signed
+
+    def test_hand_built_sign_controlled_factor_raises(self):
+        """Z (x) I is only valid from sign_controlled(), which guarantees it commutes."""
+        terms = tuple(term.sign_controlled() for term in _terms(self.BASE))
+        with pytest.raises(ValueError, match="only from sign_controlled"):
+            Trotterization(terms, (0.5, 0.5), self.TIME, self.STEPS,
+                           identity_factor=SinglePauliTerm("ZIII", -self.C))
+
+    def test_sign_controlled_twice_raises(self):
+        with pytest.raises(ValueError, match="already sign-controlled"):
+            self.make().sign_controlled().sign_controlled()
+
+    def test_sign_controlled_rejects_identity_in_terms(self):
+        signed = self.make().sign_controlled()
+        with pytest.raises(ValueError, match="not in hamiltonian_terms"):
+            attrs.evolve(signed,
+                         hamiltonian_terms=(*signed.hamiltonian_terms, IdentityTerm(4, 0.3)))
+
+    def test_sign_controlled_factor_qubits_are_checked(self):
+        signed = self.make().sign_controlled()
+        with pytest.raises(ValueError, match="IdentityTerm on 3 qubits"):
+            attrs.evolve(signed, identity_factor=IdentityTerm(4, 0.3))
+
+    @pytest.mark.parametrize("identity", [True, False])
+    def test_sign_controlled_flag_round_trip_and_equality(self, identity):
+        trotter = self.make(identity=identity)
+        signed = trotter.sign_controlled()
+        assert attrs.evolve(signed) == signed
+        assert hash(attrs.evolve(signed)) == hash(signed)
+        assert attrs.evolve(signed, is_sign_controlled=True) == signed
+        # Differing only in the flag (no identity factor, so both are valid)
+        bare = attrs.evolve(signed, identity_factor=None)
+        assert attrs.evolve(bare, is_sign_controlled=False) != bare
+        assert "is_sign_controlled=True" in repr(signed)
+        assert "sign-controlled" in str(signed)
+        assert "sign-controlled" not in str(trotter)
 
     # ---- Costs ----
 

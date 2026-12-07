@@ -19,6 +19,8 @@ from qualtran.resource_counting._qubit_counts import _cbloq_max_width
 
 from qhat.common.flexible_qpe import FlexibleQPE
 from .term_helpers import pauli_terms
+from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.single_pauli_term import SinglePauliTerm
 from qhat.common.trotter_flattened import Trotterization
 from .test_multi_control import block_matrix
 
@@ -130,7 +132,8 @@ class TestSignControlled:
         s = v.sign_controlled()
         assert [(term.pauli_string.to_dense(), term.coefficient)
                 for term in s.hamiltonian_terms] == [('Z' + p, -h) for p, h in TERMS[:3]]
-        assert (s.identity_factor.dense_string(), s.identity_factor.coefficient) == ("ZIII", -0.6)
+        assert s.identity_factor == v.identity_factor == IdentityTerm(3, 0.6)
+        assert s._applied_identity_factor == SinglePauliTerm("ZIII", -0.6)
         assert s.num_qubits == v.num_qubits + 1
         occurrences = len(v.expanded_sequence)
         tc, tc_v = t_complexity(s), t_complexity(v)
@@ -148,6 +151,10 @@ class TestSignControlled:
     def test_controlled_raises(self):
         with pytest.raises(ValueError, match="uncontrolled"):
             trotter().controlled().sign_controlled()
+
+    def test_twice_raises(self):
+        with pytest.raises(ValueError, match="already sign-controlled"):
+            trotter().sign_controlled().sign_controlled()
 
 
 # -------------------------------------------------------------------------------------------------

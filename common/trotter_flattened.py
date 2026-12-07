@@ -29,7 +29,6 @@ from qhat.common import controls
 from qhat.common.hermiticity import require_real_scalar
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.identity_term import IdentityTerm
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
@@ -300,15 +299,20 @@ class Trotterization(Bloq):
             `common/controls.py`. With "ancilla" the terms leave out their phases on the control,
             and the Trotterization applies their sum once, at the end. Ignored without controls.
         identity_factor: The identity part c I of the Hamiltonian, applied once as
-            exp(-i c time / hbar), or None.  Normally an `IdentityTerm`, e.g.
+            exp(-i c time / hbar), or None.  An `IdentityTerm` (anything else raises), e.g.
             `IdentityTerm(3, -1.2)` for H = -1.2 III + ...; the given value is combined with any
             `IdentityTerm`s in `hamiltonian_terms`.  A factor with c = 0 is dropped (None), so it
-            costs no controlled phase.  `sign_controlled()` turns it into the Pauli term
-            -c Z (x) I, which commutes with every sign-controlled term, so it is still applied
-            once.
+            costs no controlled phase.  In a sign-controlled bloq it stays on the original n
+            qubits and is applied as -c Z (x) I on n + 1.
             TODO: A future term type with a nonzero spectral midpoint (a non-centered term) keeps
             its identity component inside the term, which is correct but costs a control phase
             per occurrence; that component could be hoisted into this factor.
+        is_sign_controlled: True only for the result of `sign_controlled()` (private field
+            `_is_sign_controlled`).  Then the terms act on n + 1 qubits, `q[0]` being the control,
+            `identity_factor` c I on n, and the applied factor is
+            `identity_factor.sign_controlled()` = -c Z (x) I, which commutes with every
+            sign-controlled term.  An `IdentityTerm` in
+            `hamiltonian_terms` raises here: the identity belongs in `identity_factor`.
 
     Example:
         >>> # Second-order Trotterization using named method
@@ -348,7 +352,8 @@ class Trotterization(Bloq):
     ctrl_values: Tuple[int, ...] = ()
     multi_control_method: str = controls.DEFAULT_MULTI_CONTROL_METHOD
     controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD
-    identity_factor: Optional[BaseTerm] = None
+    identity_factor: Optional[IdentityTerm] = None
+    _is_sign_controlled: bool = False
 
     def __attrs_post_init__(self):
         """Move the identity terms into `identity_factor`, then validate inputs."""
@@ -361,6 +366,10 @@ class Trotterization(Bloq):
         other_terms = []
         for term in self.hamiltonian_terms:
             if isinstance(term, IdentityTerm):
+                if self._is_sign_controlled:
+                    raise ValueError(
+                        "A sign-controlled Trotterization takes its identity in identity_factor "
+                        f"(on the original qubits), not in hamiltonian_terms; got {term!r}.")
                 identity_factor = (term if identity_factor is None
                                    else identity_factor.combine_with(term))
             else:
@@ -487,23 +496,29 @@ class Trotterization(Bloq):
             f"-- repeat core ({trm_str(self._repeat_core)} x {rpt_str(self.num_steps)})",
             f"-- repeat bridge ({trm_str(self._repeat_bridge)} x {rpt_str(self.num_steps-1)})",
             f"-- epilogue ({trm_str(self._epilogue)})",
-            f"-- identity factor: {self.identity_factor!r}",
+            f"-- identity factor: {self._applied_identity_factor!r}",
             ]))
 
     def _validate_identity_factor(self):
-        """Raise ValueError unless `identity_factor` is None, an `IdentityTerm` on the terms'
-        qubits, or (from `sign_controlled`) a Pauli term Z (x) I on them."""
+        """Raise ValueError unless `identity_factor` is None or an `IdentityTerm` on the terms'
+        qubits (one fewer when sign-controlled, as the control is not among them)."""
         factor = self.identity_factor
         if factor is None:
             return
-        n = self.hamiltonian_terms[0].num_qubits()
+        n = self.hamiltonian_terms[0].num_qubits() - (1 if self._is_sign_controlled else 0)
         if isinstance(factor, IdentityTerm) and factor.num_qubits() == n:
             return
-        if isinstance(factor, SinglePauliTerm) and factor.dense_string() == "Z" + "I" * (n - 1):
-            return
         raise ValueError(
-            f"identity_factor must be an IdentityTerm on {n} qubits (or, from sign_controlled(), "
-            f"Z (x) I on {n} qubits), got {factor!r}.")
+            f"identity_factor must be an IdentityTerm on {n} qubits, got {factor!r}.  The "
+            "sign-controlled factor Z (x) I comes only from sign_controlled().")
+
+    @property
+    def _applied_identity_factor(self) -> Optional[BaseTerm]:
+        """The identity factor as applied: `identity_factor`, or for a sign-controlled bloq its
+        sign-controlled form, e.g. IdentityTerm(3, 0.6) -> SinglePauliTerm("ZIII", -0.6)."""
+        if self.identity_factor is None or not self._is_sign_controlled:
+            return self.identity_factor
+        return self.identity_factor.sign_controlled()
 
 
     @classmethod
@@ -654,10 +669,12 @@ class Trotterization(Bloq):
     def _identity_evolution(self, forward_only: bool = False):
         """The bloq for the identity factor, exp(-i c time / hbar) over the full time, with the
         adjoint flag and controls of this Trotterization (like `_term_evolution`); with
-        `forward_only`, the plain uncontrolled forward evolution. Needs an `identity_factor`."""
+        `forward_only`, the plain uncontrolled forward evolution. Needs an `identity_factor`.
+        Applies `_applied_identity_factor` (-c Z (x) I when sign-controlled)."""
+        factor = self._applied_identity_factor
         if forward_only:
-            return self.identity_factor.generate_evolution_operator(self.time, self.hbar)
-        return self.identity_factor.generate_evolution_operator(
+            return factor.generate_evolution_operator(self.time, self.hbar)
+        return factor.generate_evolution_operator(
             self.time, self.hbar,
             is_adjoint=self.is_adjoint,
             ctrl_values=self.ctrl_values,
@@ -942,8 +959,10 @@ class Trotterization(Bloq):
         method_name = self._infer_method_name()
         dagger = "†" if self.is_adjoint else ""
         identity = "" if self.identity_factor is None else " + identity"
+        signed = "sign-controlled, " if self._is_sign_controlled else ""
         return controls.ctrl_str(self.ctrl_values,
-                                 f"Trotterization({method_name}, {self.num_terms} terms{identity}, "
+                                 f"Trotterization({method_name}, {signed}"
+                                 f"{self.num_terms} terms{identity}, "
                                  f"{self.num_steps} steps, t={self.time}){dagger}")
 
     def __repr__(self) -> str:
@@ -952,9 +971,10 @@ class Trotterization(Bloq):
                                   self.controlled_rotation_method)
         identity = ("" if self.identity_factor is None
                     else f", identity_factor={self.identity_factor!r}")
+        signed = ", is_sign_controlled=True" if self._is_sign_controlled else ""
         return (f"Trotterization(hamiltonian_terms={self.hamiltonian_terms}, "
                 f"coefficients={self.coefficients}, time={self.time}, "
-                f"num_steps={self.num_steps}, hbar={self.hbar}{adjoint}{ctrl}{identity})")
+                f"num_steps={self.num_steps}, hbar={self.hbar}{adjoint}{ctrl}{identity}{signed})")
 
     def _infer_method_name(self) -> str:
         """Infer the method name from coefficients for display."""
@@ -1037,27 +1057,29 @@ class Trotterization(Bloq):
         Each term T becomes `T.sign_controlled()` (for a Pauli term (P, h), ("Z" + P, -h)) on one
         more qubit, `q[0]` being the control, so the result is again a Trotterization (the terms
         are Hermitian, as `sign_controlled` requires, because `Trotterization` checks it): per
-        term 1 rotation, 2 more CNOTs than V, no T and no ancilla. The identity factor c I becomes
-        -c Z (x) I, 1 rotation on the control, still applied once. On control |0> it is V(-time),
-        which is V^dagger only for a symmetric sequence, so other methods raise.
+        term 1 rotation, 2 more CNOTs than V, no T and no ancilla. The identity factor c I is kept
+        and applied as -c Z (x) I, 1 rotation on the control, still once. On control |0> it is
+        V(-time), which is V^dagger only for a symmetric sequence, so other methods raise, as
+        does a bloq that is already sign-controlled.
 
         It equals (I x V^dagger) times controlled-V^2, so it is *not* controlled-V and
         `.controlled()` never returns it. `FlexibleQPE` uses it with
         `controlled_power_method = "sign"`, where the extra V^dagger commutes with every power.
         Example: V = 2 steps over t/2 gives the phases of U = 4 steps over t.
         """
+        if self._is_sign_controlled:
+            raise ValueError("sign_controlled() was called on a Trotterization that is already "
+                             "sign-controlled.")
         if self.ctrl_values:
             raise ValueError("sign_controlled() needs an uncontrolled Trotterization.")
         if not self.is_symmetric:
             raise ValueError(
                 "sign_controlled() needs a symmetric Trotter sequence (e.g. second or fourth "
                 f"order), so that U(-t) is U^dagger; got coefficients {self.coefficients}.")
-        identity_factor = (None if self.identity_factor is None
-                           else self.identity_factor.sign_controlled())
         return attrs.evolve(
             self,
             hamiltonian_terms=tuple(term.sign_controlled() for term in self.hamiltonian_terms),
-            identity_factor=identity_factor)
+            is_sign_controlled=True)
 
     def get_ctrl_system(
         self, ctrl_spec: Optional[CtrlSpec] = None
