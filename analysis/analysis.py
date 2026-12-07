@@ -35,7 +35,8 @@ def analyze_algorithm(
         timestep: Time evolution parameter (required for approximate eigendecomposition)
                  If not provided, approximate eigendecomposition will fail.
         energy_window: QPE energy window (lo, hi); phases are unwrapped to energies around its
-                 midpoint.  None (default) centers the window at zero.
+                 midpoint.  Needed only to convert a time-evolution operator's eigenvalues to
+                 energies; may be None for encodings without a window.
         config_general: General configuration (for output directory handling)
 
     Returns:
@@ -113,7 +114,7 @@ def analyze_algorithm(
         logger.verbose("Created full algorithm matrix")
 
     # Midpoint of the energy window, used to unwrap phases when converting U to H
-    energy_center = 0.0 if energy_window is None else (energy_window[0] + energy_window[1]) / 2
+    energy_center = None if energy_window is None else (energy_window[0] + energy_window[1]) / 2
 
     # Construct the "exact" (from the true Hamiltonian) OperatorRepresentation if necessary
     exact_op = None

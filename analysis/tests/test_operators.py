@@ -30,7 +30,7 @@ class TestBasicCreation:
         )
         assert op is not None
         assert op.tevol_hbar == 1.0
-        assert op.energy_center == 0.0
+        assert op.energy_center is None
 
     def test_create_from_eigendecomposition(self):
         """Test creating from eigendecomposition."""
@@ -141,7 +141,8 @@ class TestTimeEvolutionToHamiltonian:
             data=U,
             operator_type='time_evolution',
             representation='dense_matrix',
-            tevol_hbar=timestep
+            tevol_hbar=timestep,
+            energy_center=1.5
         )
 
         # Convert back to H
@@ -161,7 +162,8 @@ class TestTimeEvolutionToHamiltonian:
             data=U,
             operator_type='time_evolution',
             representation='dense_matrix',
-            tevol_hbar=timestep
+            tevol_hbar=timestep,
+            energy_center=1.5
         )
 
         H_recovered = op.get(operator_type='hamiltonian', representation='dense_matrix')
@@ -261,7 +263,8 @@ class TestComplexConversions:
             data=U,
             operator_type='time_evolution',
             representation='dense_matrix',
-            tevol_hbar=timestep
+            tevol_hbar=timestep,
+            energy_center=1.5
         )
 
         H_recovered = op_U.get(operator_type='hamiltonian', representation='dense_matrix')

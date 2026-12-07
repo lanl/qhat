@@ -121,7 +121,8 @@ def test_convert_unitary_eigenvalues_simple():
         data=U_matrix,
         operator_type='time_evolution',
         representation='dense_matrix',
-        tevol_hbar=tevol_hbar
+        tevol_hbar=tevol_hbar,
+        energy_center=1.0
     )
 
     # Get Hamiltonian eigendecomposition

@@ -72,7 +72,7 @@ class OperatorRepresentation:
         operator_type: Literal['hamiltonian', 'time_evolution'],
         representation: Literal['dense_matrix', 'eigendecomposition'] = 'dense_matrix',
         tevol_hbar: Optional[float] = None,
-        energy_center: float = 0.0,
+        energy_center: Optional[float] = None,
     ):
         """
         Initialize from a known representation.
@@ -91,7 +91,8 @@ class OperatorRepresentation:
             Time evolution parameter t, required for converting between H and U
         energy_center : float, optional
             Center E_c of the energy window used to unwrap phases when converting U to H
-            (default: 0.0).  Normally the midpoint of the QPE energy window.
+            (default: None).  Normally the midpoint of the QPE energy window.  Required for
+            U -> H only; everything else works without it.
 
         Raises
         ------
@@ -173,7 +174,8 @@ class OperatorRepresentation:
         Raises
         ------
         ValueError
-            If conversion requires tevol_hbar but it was not provided
+            If conversion requires tevol_hbar but it was not provided, or U -> H is requested
+            without energy_center
 
         Notes
         -----
@@ -322,7 +324,7 @@ class OperatorRepresentation:
         Convert eigenvalues between 'hamiltonian' and 'time_evolution'.
 
         H -> U is lambda = exp(-i E t).  U -> H returns the energy inside the window
-        [E_c - pi/t, E_c + pi/t), where E_c is `energy_center`.  Same-type conversion returns the
+        [E_c - pi/t, E_c + pi/t), where E_c is `energy_center` (required for U -> H).  Same-type conversion returns the
         values unchanged.
         """
         result = eigenvalues.copy()
@@ -360,6 +362,11 @@ class OperatorRepresentation:
         if self.tevol_hbar is None:
             raise ValueError(
                 "Conversion from time-evolution to Hamiltonian operator requires tevol_hbar"
+            )
+        if self.energy_center is None:
+            raise ValueError(
+                "Conversion from time-evolution to Hamiltonian operator requires energy_center "
+                "(the energy window) to unwrap phases to energies"
             )
         t = self.tevol_hbar
         angle = np.angle(eigenvalues * np.exp(1j * self.energy_center * t))

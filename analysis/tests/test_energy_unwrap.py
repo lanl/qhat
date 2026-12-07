@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import scipy.linalg
 
 from qhat.analysis.config_types import (
     AnalysisConfiguration, HamiltonianConfiguration, UnitaryConfiguration)
@@ -98,10 +99,35 @@ class TestUnwrap:
         H = random_hermitian(spectrum + c, seed=5)
         t = 2 * np.pi / (1.1 * 2.0)
         U = OperatorRepresentation(H, 'hamiltonian', tevol_hbar=t).get('time_evolution')
-        wrong = OperatorRepresentation(U, 'time_evolution', tevol_hbar=t)  # energy_center = 0
+        wrong = OperatorRepresentation(U, 'time_evolution', tevol_hbar=t, energy_center=0.0)
         eigenvalues = wrong.get('hamiltonian', 'eigendecomposition')['eigenvalues'].real
         assert np.max(np.abs(eigenvalues)) <= np.pi / t + 1e-10
         assert not np.allclose(np.sort(eigenvalues), spectrum + c)
+
+    def test_time_evolution_to_hamiltonian_requires_center(self):
+        H = random_hermitian(np.array([-0.8, 0.3, 0.7, 1.4]), seed=2)
+        t = 0.77
+        U = OperatorRepresentation(H, 'hamiltonian', tevol_hbar=t).get('time_evolution')
+        op = OperatorRepresentation(U, 'time_evolution', tevol_hbar=t)
+        with pytest.raises(ValueError, match="energy_center"):
+            op.get('hamiltonian', 'eigendecomposition')
+        with pytest.raises(ValueError, match="energy_center"):
+            op.get('hamiltonian', 'dense_matrix')
+
+    def test_everything_else_works_without_center(self):
+        spectrum = np.array([-0.8, 0.3, 0.7, 1.4])
+        H = random_hermitian(spectrum, seed=2)
+        t = 0.77
+        # H -> U
+        op_h = OperatorRepresentation(H, 'hamiltonian', tevol_hbar=t)
+        U = op_h.get('time_evolution', 'dense_matrix')
+        np.testing.assert_allclose(U, scipy.linalg.expm(-1j * t * H), atol=1e-10)
+        # time-evolution dense matrix and eigendecomposition (no conversion)
+        op_u = OperatorRepresentation(U, 'time_evolution', tevol_hbar=t)
+        np.testing.assert_allclose(op_u.get('time_evolution', 'dense_matrix'), U)
+        lam = op_u.get('time_evolution', 'eigendecomposition')['eigenvalues']
+        np.testing.assert_allclose(np.sort(np.angle(lam)), np.sort(np.angle(
+            np.exp(-1j * spectrum * t))), atol=1e-10)
 
     @pytest.mark.parametrize("center", [0.0, -3.3, 41.7])
     def test_invariant_to_how_the_raw_phase_is_taken(self, center):
