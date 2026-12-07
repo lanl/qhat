@@ -23,8 +23,7 @@ from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.identity_term import IdentityTerm
-from qhat.common.terms.pauli_term_factory import pauli_term
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 from .term_helpers import FakeNonHermitianTerm
 
 

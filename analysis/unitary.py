@@ -407,8 +407,7 @@ def encode_ramped_trotter(
     # TODO: The identity is ordered with the Pauli strings until it is factored out of the
     #       Trotterization.
     from qhat.common.terms.identity_term import IdentityTerm
-    from qhat.common.terms.pauli_term_factory import pauli_term
-    from qhat.common.terms.single_pauli_term import SinglePauliTerm
+    from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
     if all(isinstance(term, (SinglePauliTerm, IdentityTerm)) for term in hamiltonian_terms):
         # Extract all the terms as {pauli_string: coefficient}
         pauli_strings = {pstr.to_dense(): coeff

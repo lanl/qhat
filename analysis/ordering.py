@@ -1,7 +1,7 @@
 import networkx as nx
 from collections import defaultdict
 
-from qhat.common.terms.pauli_term_factory import pauli_term
+from qhat.common.terms.single_pauli_term import pauli_term
 
 #TODO: The type of pauli_strings is a generator object; is it necessary for the output to also be a generator object,
 #  or is an explicit list fine?

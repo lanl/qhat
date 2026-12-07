@@ -30,7 +30,7 @@ from qhat.common.hermiticity import (
 from qhat.common.MixedFermionBosonOperator import MixedFermionBosonOperator
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.identity_term import IdentityTerm
-from qhat.common.terms.pauli_term_factory import pauli_term
+from qhat.common.terms.single_pauli_term import pauli_term
 
 logger = logging.getLogger(__name__)
 

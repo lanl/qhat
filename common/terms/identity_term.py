@@ -9,7 +9,6 @@ from qhat.common.hermiticity import require_real_scalar
 from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.terms.base_term import BaseTerm
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
 from qhat.common.terms.spectral_data import SpectralData
 
 @attrs.frozen(init=False, repr=False)
@@ -84,6 +83,9 @@ class IdentityTerm(BaseTerm):
         )
 
     def sign_controlled(self):
+        # -Z_c (x) c*I is a Pauli term.  Imported here because `single_pauli_term` imports this
+        # module (for `pauli_term`).
+        from qhat.common.terms.single_pauli_term import SinglePauliTerm
         return SinglePauliTerm("Z" + "I" * self._num_qubits, -self.coefficient)
 
     def to_pauli_strings(self) -> dict[PauliString, float]:

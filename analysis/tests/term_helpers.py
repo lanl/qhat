@@ -8,7 +8,7 @@ import numpy as np
 from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
-from qhat.common.terms.pauli_term_factory import pauli_term
+from qhat.common.terms.single_pauli_term import pauli_term
 from qhat.common.terms.spectral_data import SpectralData
 
 
