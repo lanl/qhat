@@ -12,7 +12,9 @@ from scipy.linalg import expm
 from qualtran import CtrlSpec, QUInt
 from qualtran.cirq_interop.t_complexity_protocol import t_complexity
 
+from qhat.common import controls
 from qhat.common.pauli_utils import pauli_string_to_matrix
+from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
 from .term_helpers import FakeNonHermitianTerm, pauli_terms as _terms
 from qhat.common.trotter_flattened import (
@@ -32,8 +34,9 @@ def expand_ramped_trotterization(
 
     Creates dummy Pauli terms and returns the expanded sequence.
     """
-    # Create dummy pauli terms (using 'X', 'Y', 'Z' pattern)
-    pauli_chars = ['X', 'Y', 'Z', 'I']
+    # Create dummy pauli terms (using 'X', 'Y', 'Z' pattern; no 'I', which Trotterization would
+    # move into its identity factor)
+    pauli_chars = ['X', 'Y', 'Z']
     pauli_terms = tuple(
         (pauli_chars[i % len(pauli_chars)], 1.0)
         for i in range(num_terms)
@@ -1881,18 +1884,17 @@ def block_matrix(unitary, ctrl_value):
 
 def hand_count(trotter):
     """Controlled cost per term occurrence: uncontrolled Cliffords + 2 CNOTs and 2 rotations;
-    an all-identity term is 1 rotation on the control."""
+    the identity factor is 1 rotation on the control, once."""
     from collections import Counter
     from qualtran.cirq_interop.t_complexity_protocol import TComplexity
     total = TComplexity()
     for idx, n in Counter(i for i, _ in trotter.expanded_sequence).items():
         dense = next(iter(trotter.hamiltonian_terms[idx].to_pauli_strings())).to_dense()
         active = [p for p in dense if p != 'I']
-        if not active:
-            total += n * TComplexity(rotations=1)
-            continue
         basis = sum({'X': 2, 'Y': 4, 'Z': 0}[p] for p in active)
         total += n * TComplexity(clifford=basis + 2 * (len(active) - 1) + 2, rotations=2)
+    if trotter.identity_factor is not None:
+        total += TComplexity(rotations=1)
     return total
 
 
@@ -2117,11 +2119,13 @@ class TestCallGraph:
         """With 1 step the bridge repeats 0 times; it must not appear as a callee."""
         counts = dict(self.make("second order", num_steps=1).build_call_graph(None))
         assert all(n > 0 for n in counts.values())
-        assert sum(counts.values()) == self.make("second order", num_steps=1).num_operations
+        # + 1 for the identity factor
+        assert sum(counts.values()) == self.make("second order", num_steps=1).num_operations + 1
 
     def test_counts_add_up_to_num_operations(self):
         trotter = self.make(num_steps=7, ctrl_values=(1,))
-        assert sum(n for _, n in trotter.build_call_graph(None)) == trotter.num_operations
+        # + 1 for the identity factor
+        assert sum(n for _, n in trotter.build_call_graph(None)) == trotter.num_operations + 1
 
     def test_callees_carry_controls_and_adjoint(self):
         trotter = self.make(ctrl_values=(0,)).adjoint()
@@ -2174,3 +2178,195 @@ class TestCallGraph:
             gates = get_cost_value(bloq, QECGatesCost())
             assert gates.rotation > 0
         assert timer.time() - start < 5
+
+
+# ==================================================================================
+# Test: Identity factor
+# ==================================================================================
+
+class TestIdentityFactor:
+    """The identity part c I is pulled out of the sequence and applied once, for the full time."""
+
+    # Non-commuting terms, an identity split over two terms, and generic time, hbar and steps
+    BASE = [("XZI", 0.4), ("ZIY", -0.3), ("YXX", 0.25)]
+    C1, C2 = 0.5, -1.87
+    C = C1 + C2  # -1.37
+    TIME, HBAR, STEPS = 0.7, 0.9, 3
+    METHODS = ["first order", "second order", "fourth order"]
+
+    def make(self, method="second order", identity=True, steps=None, **kwargs):
+        terms = _terms(self.BASE)
+        if identity:
+            terms = (terms[0], IdentityTerm(3, self.C1), *terms[1:], IdentityTerm(3, self.C2))
+        contraction = kwargs.pop("tensor_contraction_method", None)
+        trotter = Trotterization.from_method(
+            terms, method, self.TIME, steps or self.STEPS, hbar=self.HBAR,
+            tensor_contraction_method=contraction)
+        return attrs.evolve(trotter, **kwargs)
+
+    def without(self, trotter):
+        """The same Trotterization with no identity factor."""
+        return attrs.evolve(trotter, identity_factor=None)
+
+    def phase(self, is_adjoint=False):
+        return np.exp((1j if is_adjoint else -1j) * self.C * self.TIME / self.HBAR)
+
+    # ---- Extraction ----
+
+    def test_identity_terms_are_combined(self):
+        trotter = self.make()
+        assert trotter.identity_factor == IdentityTerm(3, self.C)
+        assert trotter.hamiltonian_terms == _terms(self.BASE)
+        assert not any(isinstance(t, IdentityTerm) for t in trotter.hamiltonian_terms)
+        assert trotter.num_terms == 3
+
+    def test_no_identity_gives_no_factor(self):
+        assert self.make(identity=False).identity_factor is None
+
+    def test_explicit_factor_is_added_to_the_terms(self):
+        trotter = Trotterization(
+            (*_terms(self.BASE), IdentityTerm(3, self.C1)), (0.5, 0.5), self.TIME, self.STEPS,
+            identity_factor=IdentityTerm(3, 0.25))
+        assert trotter.identity_factor == IdentityTerm(3, self.C1 + 0.25)
+
+    def test_only_identity_raises(self):
+        with pytest.raises(ValueError, match="not the identity"):
+            Trotterization((IdentityTerm(3, self.C),), (1.0,), self.TIME, self.STEPS)
+
+    def test_bad_factor_raises(self):
+        for bad in (IdentityTerm(2, 1.0), SinglePauliTerm("XII", 1.0)):
+            with pytest.raises(ValueError, match="identity_factor"):
+                Trotterization(_terms(self.BASE), (1.0,), self.TIME, self.STEPS,
+                               identity_factor=bad)
+
+    def test_evolve_round_trip(self):
+        trotter = self.make()
+        assert attrs.evolve(trotter) == trotter
+        assert hash(attrs.evolve(trotter)) == hash(trotter)
+
+    @pytest.mark.parametrize("identities", [(0.0,), (0.45, -0.45)])
+    def test_zero_factor_is_dropped(self, identities):
+        """A zero identity is exactly 1, so it costs no controlled phase."""
+        terms = (*_terms(self.BASE), *(IdentityTerm(3, c) for c in identities))
+        trotter = Trotterization(terms, (0.5, 0.5), self.TIME, self.STEPS, ctrl_values=(1,))
+        assert trotter.identity_factor is None
+        assert trotter == Trotterization(
+            _terms(self.BASE), (0.5, 0.5), self.TIME, self.STEPS, ctrl_values=(1,))
+
+    @pytest.mark.parametrize("combine_terms, steps", [(True, 4), (False, 3)])
+    def test_single_term_has_a_square_root(self, combine_terms, steps):
+        """H = c I + a P has one term, evolved exactly, so the root exists for any step count
+        (with combined terms the steps collapse to 1)."""
+        terms = (SinglePauliTerm("XZY", 0.4), IdentityTerm(3, self.C))
+        trotter = Trotterization.from_method(
+            terms, "second order", self.TIME, steps, hbar=self.HBAR, combine_terms=combine_terms)
+        root = trotter.square_root()
+        assert root is not None and root.time == self.TIME / 2
+        exact = expm(-1j * self.TIME / self.HBAR
+                     * sum(term.to_dense_matrix() for term in terms))
+        np.testing.assert_allclose(root.tensor_contract() @ root.tensor_contract(), exact,
+                                   atol=1e-12)
+        np.testing.assert_allclose(trotter.tensor_contract(), exact, atol=1e-12)
+        if combine_terms:
+            assert root**2 == trotter
+
+    def test_strings_mention_the_factor(self):
+        trotter = self.make()
+        assert "identity" in str(trotter)
+        assert "identity_factor" in repr(trotter)
+
+    # ---- Exactness ----
+
+    @pytest.mark.parametrize("method", METHODS)
+    @pytest.mark.parametrize("contraction", ["structured", "incremental", "qualtran"])
+    def test_matrix_is_phase_times_sequence(self, method, contraction):
+        trotter = self.make(method, tensor_contraction_method=contraction)
+        expected = self.phase() * self.without(trotter).tensor_contract()
+        np.testing.assert_allclose(trotter.tensor_contract(), expected, atol=1e-11)
+
+    # ---- Decomposition vs tensor ----
+
+    CASES = {
+        "uncontrolled": dict(),
+        "textbook": dict(ctrl_values=(1,), controlled_rotation_method="textbook"),
+        "ancilla rotation": dict(ctrl_values=(0,), controlled_rotation_method="ancilla"),
+        "direct": dict(ctrl_values=(1, 0), multi_control_method="direct"),
+        "ancilla multi": dict(ctrl_values=(0, 1), multi_control_method="ancilla"),
+        "ancilla multi and rotation": dict(
+            ctrl_values=(1, 0), multi_control_method="ancilla",
+            controlled_rotation_method="ancilla"),
+        "adjoint": dict(is_adjoint=True),
+        "adjoint textbook": dict(is_adjoint=True, ctrl_values=(1,)),
+    }
+
+    @pytest.mark.parametrize("case", CASES)
+    def test_decomposition_matches_tensor(self, case):
+        trotter = self.make(**self.CASES[case])
+        structured = trotter.tensor_contract()
+        gate_by_gate = attrs.evolve(
+            trotter, tensor_contraction_method="qualtran").tensor_contract()
+        np.testing.assert_allclose(gate_by_gate, structured, atol=1e-11)
+        np.testing.assert_allclose(
+            trotter.decompose_bloq().tensor_contract(), structured, atol=1e-11)
+        # Against the matrix without the factor
+        bare = self.without(trotter)
+        forward = bare._forward_matrix()
+        expected = self.phase(True) * forward.conj().T if trotter.is_adjoint else (
+            self.phase() * forward)
+        np.testing.assert_allclose(
+            structured, controls.controlled_matrix(expected, trotter.ctrl_values), atol=1e-11)
+
+    @pytest.mark.parametrize("variant", ["power", "negative power", "square_root"])
+    def test_power_and_root(self, variant):
+        base = self.make(steps=4)
+        if variant == "power":
+            trotter, expected = base ** 3, np.linalg.matrix_power(base.tensor_contract(), 3)
+        elif variant == "negative power":
+            trotter, expected = base ** -2, np.linalg.matrix_power(
+                base.tensor_contract().conj().T, 2)
+        else:
+            trotter, expected = (base ** 2).square_root(), base.tensor_contract()
+        np.testing.assert_allclose(trotter.tensor_contract(), expected, atol=1e-11)
+        np.testing.assert_allclose(
+            attrs.evolve(trotter, tensor_contraction_method="qualtran").tensor_contract(),
+            expected, atol=1e-11)
+
+    @pytest.mark.parametrize("method", ["second order", "fourth order"])
+    def test_sign_controlled(self, method):
+        trotter = self.make(method)
+        signed = trotter.sign_controlled()
+        assert signed.identity_factor == SinglePauliTerm("ZIII", -self.C)
+        u = trotter.tensor_contract()
+        expected = np.zeros((16, 16), dtype=complex)
+        expected[:8, :8], expected[8:, 8:] = u.conj().T, u
+        np.testing.assert_allclose(signed.tensor_contract(), expected, atol=1e-11)
+        np.testing.assert_allclose(
+            attrs.evolve(signed, tensor_contraction_method="qualtran").tensor_contract(),
+            expected, atol=1e-11)
+        np.testing.assert_allclose(
+            signed.decompose_bloq().tensor_contract(), expected, atol=1e-11)
+        assert attrs.evolve(signed) == signed
+
+    # ---- Costs ----
+
+    @pytest.mark.parametrize("case", CASES)
+    def test_call_graph_and_t_complexity_agree(self, case):
+        trotter = self.make(**self.CASES[case])
+        decomposed = trotter.decompose_bloq()
+        assert t_complexity(trotter) == t_complexity(decomposed)
+        assert dict(trotter.build_call_graph(None)) == dict(decomposed.build_call_graph(None))
+
+    def test_uncontrolled_identity_is_free(self):
+        trotter = self.make()
+        assert t_complexity(trotter) == t_complexity(self.without(trotter))
+
+    @pytest.mark.parametrize("steps", [3, 6])
+    def test_one_extra_phase_under_textbook_control(self, steps):
+        trotter = self.make(steps=steps, ctrl_values=(1,), controlled_rotation_method="textbook")
+        with_id, without_id = t_complexity(trotter), t_complexity(self.without(trotter))
+        assert with_id.rotations == without_id.rotations + 1
+
+    @pytest.mark.parametrize("steps", [3, 6])
+    def test_no_extra_rotation_with_ancilla_method(self, steps):
+        trotter = self.make(steps=steps, ctrl_values=(1,), controlled_rotation_method="ancilla")
+        assert t_complexity(trotter).rotations == t_complexity(self.without(trotter)).rotations

@@ -199,7 +199,9 @@ class TestFromPauliStrings:
 
         assert dense_pauli_dict(H) == {"IIII": 3.5, "XIII": 0.5}
         assert [term.coefficient for term in before] == [1.0, 0.5]
-        assert [term.coefficient for term in trotter.hamiltonian_terms] == [1.0, 0.5]
+        # Trotterization moves the identity out of the sequence, into its identity factor
+        assert [term.coefficient for term in trotter.hamiltonian_terms] == [0.5]
+        assert trotter.identity_factor.coefficient == 1.0
         assert H.terms()[0] is not before[0]
 
 

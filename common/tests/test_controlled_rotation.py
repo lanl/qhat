@@ -249,7 +249,7 @@ class TestTrotterization:
         bloq = trotter(ctrl_values=(ctrl_value,))
         terms = [binst.bloq for binst in bloq.decompose_bloq().bloq_instances
                  if isinstance(binst.bloq, PauliStringEvolution)]
-        assert len(terms) == bloq.num_operations
+        assert len(terms) == bloq.num_operations + 1    # + 1 for the identity factor
         assert all(term.omit_control_phase for term in terms)
         assert count_bloqs(bloq, Rz) == 1 and count_bloqs(bloq, GlobalPhase) == 1
         assert bloq._control_phase == pytest.approx(sum(term.control_phase for term in terms))
@@ -262,14 +262,14 @@ class TestTrotterization:
     @pytest.mark.parametrize("ctrl_value", [1, 0])
     def test_hand_count(self, ctrl_value):
         """1 rotation + an `And` pair per rotating term occurrence, plus 1 merged phase; the
-        textbook method has 2 rotations + 2 CNOTs per occurrence and 1 rotation per identity
-        occurrence."""
+        textbook method has 2 rotations + 2 CNOTs per occurrence and 1 rotation for the identity
+        factor."""
         bloq = trotter(ctrl_values=(ctrl_value,))
         textbook = attrs.evolve(bloq, controlled_rotation_method="textbook")
         uncontrolled = t_complexity(attrs.evolve(bloq, ctrl_values=()))
         occurrences = bloq._occurrences()
-        rotating = sum(n for (i, _), n in occurrences.items() if TROTTER_TERMS[i][0] != "III")
-        identity = sum(occurrences.values()) - rotating
+        rotating = sum(occurrences.values())    # the identity is not in the sequence
+        identity = 1                            # the identity factor, applied once
         assert uncontrolled.rotations == rotating
         assert t_complexity(bloq) == (TComplexity(clifford=uncontrolled.clifford)
                                       + rotating * and_pair(ctrl_value)
