@@ -253,18 +253,8 @@ class BaseTerm(ABC):
     # Combining like terms
     #
     # Terms such as +P and -P that are multiples of the same operator are like terms, and can be
-    # replaced by a single term.  `Hamiltonian.__init__` is the only place where this is done: it
-    # groups terms by `operator_key`, a combined term takes the position of the first occurrence,
-    # the `IdentityTerm` is moved to the front, and results that are nearly zero are dropped.
-    # Terms of different types do not combine.  The same key also serves as the sort key for
-    # ordering terms lexicographically.
-    #
-    # Two other operations are deliberately separate:
-    #   -- `Hamiltonian.to_pauli_strings` sums coefficients per Pauli string.  That is a conversion
-    #      (the bridge method above), not deduplication of terms.
-    #   -- `Trotterization` (`combine_terms`, in `common/trotter_flattened.py`) merges *adjacent*
-    #      identical terms in the expanded step sequence.  That depends on the order of terms,
-    #      unlike combining like terms in a Hamiltonian.
+    # replaced by a single term.  This can improve circuit depths in multiple ways, including
+    # tighter eigenvalue bounds and less terms in expansion methods such as Trotterization.
 
     @abstractmethod
     def operator_key(self):
@@ -283,7 +273,7 @@ class BaseTerm(ABC):
     def combine_with(self, other):
         """The sum of this term and a like term `other` (one with the same `operator_key`).
 
-        The result has the same key.  Its coefficient may be zero: the Hamiltonian, not the term,
+        The result has the same key.  Its coefficient may be zero: the calling site, not the term,
         decides whether to drop it.  Raises ValueError if `other` is not a like term.
         """
         pass
