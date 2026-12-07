@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import total_ordering
 from numbers import Integral
 from typing import TypeAlias
 
@@ -74,12 +75,16 @@ def _normalize_sparse(operators: SparsePauliInput, num_qubits: int) -> SparsePau
     return tuple(sorted(normalized))
 
 
+@total_ordering
 @dataclass(frozen=True, slots=True)
 class PauliString:
     """An immutable Pauli string with dense and sparse representations.
 
     Coefficients are intentionally kept outside this class so instances can be
     used as keys in Hamiltonian dictionaries.
+
+    Ordered by number of qubits, then lexicographically by the dense string with I < X < Y < Z
+    (so "IZ" < "XI" < "XY").
     """
 
     num_qubits: int
@@ -126,6 +131,15 @@ class PauliString:
         """Construct from sparse ``(index, operator)`` pairs or a mapping."""
         return cls(num_qubits=num_qubits, _operators=operators)
 
+    def __lt__(self, other: "PauliString") -> bool:
+        if not isinstance(other, PauliString):
+            return NotImplemented
+        return (self.num_qubits, self.to_dense()) < (other.num_qubits, other.to_dense())
+
+    def is_identity(self) -> bool:
+        """True if no qubit has a non-identity operator."""
+        return not self._operators
+
     def to_dense(self) -> str:
         """Return the full dense string, including identity operators."""
         dense = ["I"] * self.num_qubits
@@ -149,3 +163,19 @@ class PauliString:
 
     def __repr__(self) -> str:
         return f"PauliString.from_dense({self.to_dense()!r})"
+
+
+def as_pauli_string(value, num_qubits: int | None = None) -> PauliString:
+    """Convert a dense string, a `PauliString` or sparse operators to a `PauliString`.
+
+    Sparse operators (see `PauliString.from_sparse`) need `num_qubits`, which is ignored for the
+    other formats.
+    """
+    if isinstance(value, str):
+        return PauliString.from_dense(value)
+    if isinstance(value, PauliString):
+        return value
+    if num_qubits is None:
+        raise ValueError("num_qubits is required for a sparse Pauli string.")
+    # PauliString.from_sparse will flag any invalid formats for us
+    return PauliString.from_sparse(value, num_qubits)

@@ -5,9 +5,10 @@ import numpy as np
 
 from qhat.common import controls
 from qhat.common.hermiticity import require_real_scalar
-from qhat.common.pauli_string import PAULI_MATRICES, PauliString
+from qhat.common.pauli_string import PAULI_MATRICES, PauliString, as_pauli_string
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.spectral_data import SpectralData
 
 @attrs.frozen(init=False, repr=False)
@@ -20,10 +21,14 @@ class SinglePauliTerm(BaseTerm):
     Immutable, with equality and hash based on the Pauli string and coefficient; to change the
     coefficient, replace the term with a new one.
 
-    Spectral data (see `BaseTerm`): for the identity string the term is c*I, with midpoint c and
-    half-width 0.  For any other Pauli string P the eigenvalues are +1 and -1, so c*P has midpoint
-    0 and half-width |c|.  Either way the norm is |c|.
+    The identity is not allowed (the constructor raises ValueError); use `IdentityTerm`, or
+    `pauli_term` to choose the right type for incoming data.
+
+    Spectral data (see `BaseTerm`): the eigenvalues of a Pauli string P are +1 and -1, so c*P has
+    midpoint 0, half-width |c| and norm |c|.
     """
+
+    key_rank = 10
 
     pauli_string: PauliString
     coefficient: float
@@ -34,14 +39,11 @@ class SinglePauliTerm(BaseTerm):
         """`pauli_string` is a PauliString, a dense string, or sparse operators (which need
         `num_qubits`).  `with_spectral_data=False` skips computing the spectral data at
         construction (it is then computed on demand); it does not affect equality."""
-        # Verify the Pauli string
-        if isinstance(pauli_string, str):
-            pauli_string = PauliString.from_dense(pauli_string)
-        elif not isinstance(pauli_string, PauliString):
-            if num_qubits is None:
-                raise ValueError("num_qubits is required for a sparse Pauli string.")
-            # PauliString.from_sparse will flag any invalid formats for us
-            pauli_string = PauliString.from_sparse(pauli_string, num_qubits)
+        pauli_string = as_pauli_string(pauli_string, num_qubits)
+        if pauli_string.is_identity():
+            raise ValueError(
+                f"SinglePauliTerm cannot be the identity ({pauli_string}); use IdentityTerm, or "
+                "pauli_term to choose the right type.")
         # Ensure coefficient is real (else Hamiltonian cannot be Hermitian) and force to a real
         # data type before storing
         coefficient = require_real_scalar(f"coefficient of {pauli_string}", coefficient)
@@ -51,8 +53,6 @@ class SinglePauliTerm(BaseTerm):
 
     @staticmethod
     def _compute_spectral_data(pauli_string: PauliString, coefficient: float) -> SpectralData:
-        if pauli_string.to_sparse() == ():
-            return SpectralData.hermitian(midpoint=coefficient, half_width=0.0)
         return SpectralData.hermitian(midpoint=0.0, half_width=abs(coefficient))
 
     def compute_spectral_data(self) -> SpectralData:
@@ -112,9 +112,30 @@ class SinglePauliTerm(BaseTerm):
     def is_hermitian(self) -> bool:
         return True
 
+    def operator_key(self):
+        return (self.key_rank, self.pauli_string)
+
+    def combine_with(self, other):
+        if other.operator_key() != self.operator_key():
+            raise ValueError(f"{self!r} and {other!r} are not like terms.")
+        return SinglePauliTerm(self.pauli_string, self.coefficient + other.coefficient)
+
     def __str__(self) -> str:
         return f"{self.coefficient:10.3e} {self.dense_string()}"
 
     def __repr__(self) -> str:
         return f"SinglePauliTerm({self.dense_string()}, {self.coefficient})"
 
+
+
+def pauli_term(pauli_string, coefficient, num_qubits: Optional[int] = None,
+               with_spectral_data: bool = True):
+    """Build an `IdentityTerm` if the Pauli string is the identity, else a `SinglePauliTerm`.
+
+    `pauli_string` is a PauliString, a dense string, or sparse operators (which need `num_qubits`).
+    """
+    pauli_string = as_pauli_string(pauli_string, num_qubits)
+    if pauli_string.is_identity():
+        return IdentityTerm(
+            pauli_string.num_qubits, coefficient, with_spectral_data=with_spectral_data)
+    return SinglePauliTerm(pauli_string, coefficient, with_spectral_data=with_spectral_data)

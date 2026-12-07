@@ -3,7 +3,8 @@ Tests for the Hamiltonian term types in `common/terms/`.
 
 `TestTermContract` runs against every term type registered in `TERM_EXAMPLES`.  A new term type
 should add an entry there (see the `BaseTerm` docstring); `test_every_term_class_is_registered`
-fails if it does not.  `TestSinglePauliTerm` holds the tests that are specific to `SinglePauliTerm`.
+fails if it does not.  `TestSinglePauliTerm` and `TestIdentityTerm` hold the tests that are
+specific to those types.
 """
 
 import importlib
@@ -21,7 +22,8 @@ from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 from .term_helpers import FakeNonHermitianTerm
 
 
@@ -35,8 +37,11 @@ TERM_EXAMPLES = {
         SinglePauliTerm("XZI", -0.5, **kw),
         SinglePauliTerm("IYY", 0.5, **kw),
         SinglePauliTerm("IYY", -0.3, **kw),
-        SinglePauliTerm("III", 0.25, **kw),
-        SinglePauliTerm("III", -0.7, **kw),
+    ],
+    IdentityTerm: lambda **kw: [
+        IdentityTerm(3, 0.25, **kw),
+        IdentityTerm(3, -0.7, **kw),
+        IdentityTerm(2, 0.25, **kw),
     ],
     # Test-only, so that the contract's checks for non-Hermitian terms run.
     FakeNonHermitianTerm: lambda **kw: [
@@ -75,6 +80,30 @@ def test_every_term_class_is_registered():
     registered = {(cls.__module__, cls.__qualname__) for cls in TERM_EXAMPLES}
     missing = _term_class_keys() - registered
     assert not missing, f"Add examples to TERM_EXAMPLES in {__file__} for: {sorted(missing)}"
+
+
+def test_operator_keys_never_match_across_classes():
+    owners = {}
+    for cls, make_examples in TERM_EXAMPLES.items():
+        for term in make_examples():
+            key = term.operator_key()
+            assert owners.setdefault(key, cls) is cls, (
+                f"{cls.__name__} and {owners[key].__name__} share the combine key {key!r}")
+
+
+def test_key_ranks_are_distinct_integers():
+    owners = {}
+    for cls in TERM_EXAMPLES:
+        assert isinstance(cls.key_rank, int), f"{cls.__name__}.key_rank must be an integer"
+        assert owners.setdefault(cls.key_rank, cls) is cls, (
+            f"{cls.__name__} and {owners[cls.key_rank].__name__} share key_rank {cls.key_rank}")
+
+
+def test_operator_keys_sort_across_classes():
+    terms = [term for make_examples in TERM_EXAMPLES.values() for term in make_examples()]
+    keys = sorted(term.operator_key() for term in terms)
+    ranks = [key[0] for key in keys]
+    assert ranks == sorted(ranks)
 
 
 class TestTermContract:
@@ -254,6 +283,29 @@ class TestTermContract:
             # Computing on demand does not cache the result on the term.
             assert lazy._stored_spectral_data() is None
 
+    def test_operator_key_is_hashable_and_equal_for_equal_terms(self, make_examples):
+        for term, same in zip(make_examples(), make_examples()):
+            key = term.operator_key()
+            hash(key)
+            assert key == same.operator_key()
+
+    def test_combine_with(self, make_examples):
+        examples = make_examples()
+        for i, term in enumerate(examples):
+            key = term.operator_key()
+            for other in examples[i + 1:]:
+                if other.operator_key() != key:
+                    continue
+                combined = term.combine_with(other)
+                assert combined.operator_key() == key
+                np.testing.assert_allclose(
+                    combined.to_dense_matrix(),
+                    term.to_dense_matrix() + other.to_dense_matrix(), atol=1e-12)
+
+    def test_examples_include_like_terms(self, make_examples):
+        keys = [term.operator_key() for term in make_examples()]
+        assert len(keys) > len(set(keys)), "Add a pair of like terms to the examples."
+
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
             if not term.is_hermitian():
@@ -281,10 +333,44 @@ class TestSinglePauliTerm:
         with pytest.raises(ValueError, match="num_qubits is required"):
             SinglePauliTerm(((0, "X"),), 0.5)
 
-    def test_identity_term(self):
-        term = SinglePauliTerm((), 2.0, num_qubits=3)
-        assert term.dense_string() == "III"
-        assert term.num_qubits() == 3
+    @pytest.mark.parametrize("identity, kwargs", [
+        ("III", {}),
+        (PauliString.from_dense("III"), {}),
+        ((), {"num_qubits": 3}),
+        ({}, {"num_qubits": 3}),
+    ], ids=["dense", "PauliString", "sparse", "sparse dict"])
+    def test_identity_is_rejected(self, identity, kwargs):
+        with pytest.raises(ValueError, match="IdentityTerm"):
+            SinglePauliTerm(identity, 2.0, **kwargs)
+
+    def test_operator_key_and_combine_with(self):
+        term = SinglePauliTerm("XZI", 0.5)
+        like = SinglePauliTerm(((0, "X"), (1, "Z")), -0.25, num_qubits=3)
+        assert term.operator_key() == like.operator_key()
+        assert term.operator_key() != SinglePauliTerm("XZY", 0.5).operator_key()
+        assert term.operator_key() != SinglePauliTerm("XZ", 0.5).operator_key()
+        assert term.combine_with(like) == SinglePauliTerm("XZI", 0.25)
+        assert term.combine_with(term) == SinglePauliTerm("XZI", 1.0)
+
+    def test_operator_keys_sort_lexicographically_ignoring_coefficients(self):
+        strings = ["ZII", "XZI", "IXY", "XXX", "YII", "IIZ"]
+        terms = [SinglePauliTerm(s, 0.5 + i) for i, s in enumerate(strings)]
+        ordered = sorted(terms, key=lambda term: term.operator_key())
+        assert [term.dense_string() for term in ordered] == sorted(strings)
+
+    def test_combine_with_can_give_zero_coefficient(self):
+        combined = SinglePauliTerm("XZI", 0.5).combine_with(SinglePauliTerm("XZI", -0.5))
+        assert combined == SinglePauliTerm("XZI", 0.0)
+
+    def test_combine_with_rejects_unlike_terms(self):
+        term = SinglePauliTerm("XZI", 0.5)
+        with pytest.raises(ValueError, match="not like terms"):
+            term.combine_with(SinglePauliTerm("IZI", 0.5))
+        with pytest.raises(ValueError, match="not like terms"):
+            term.combine_with(IdentityTerm(3, 0.5))
+
+    def test_operator_key_differs_from_identity_term(self):
+        assert SinglePauliTerm("XZI", 0.5).operator_key() != IdentityTerm(3, 0.5).operator_key()
 
     @pytest.mark.parametrize("raw, expected", [
         (2, 2.0),
@@ -325,7 +411,6 @@ class TestSinglePauliTerm:
 
     def test_is_hermitian(self):
         assert SinglePauliTerm("XIZ", -0.25).is_hermitian()
-        assert SinglePauliTerm((), 2.0, num_qubits=3).is_hermitian()
 
     def test_to_dense_matrix(self):
         # A multi-qubit string with a mix of operators and a coefficient that is neither 1 nor
@@ -338,12 +423,11 @@ class TestSinglePauliTerm:
         ("XZY", 0.7, 0.0, 0.7),
         ("XZY", -0.7, 0.0, 0.7),
         ("IIZ", -0.25, 0.0, 0.25),
-        ("III", 0.7, 0.7, 0.0),
-        ("III", -0.7, -0.7, 0.0),
-        ("III", 0.0, 0.0, 0.0),
+        ("XZY", 0.0, 0.0, 0.0),
     ])
     def test_spectral_data(self, string, coefficient, midpoint, half_width):
-        # The identity is the only Pauli string with a nonzero midpoint.
+        # The midpoint is always 0, because the identity (the only Pauli string with a nonzero
+        # midpoint) is not a SinglePauliTerm; see TestIdentityTerm.
         term = SinglePauliTerm(string, coefficient)
         assert term.spectral_norm() == abs(coefficient)
         assert term.spectral_midpoint() == midpoint
@@ -371,3 +455,144 @@ class TestSinglePauliTerm:
         unitary = term.generate_evolution_operator(0.3, 1.1).tensor_contract()
         expected = expm(-1j * -0.25 * 0.3 / 1.1 * pauli_string_to_matrix("XZ"))
         np.testing.assert_allclose(unitary, expected, atol=1e-12)
+
+
+class TestPauliTermFactory:
+    @pytest.mark.parametrize("identity, kwargs", [
+        ("III", {}),
+        (PauliString.from_dense("III"), {}),
+        ((), {"num_qubits": 3}),
+        ({}, {"num_qubits": 3}),
+    ], ids=["dense", "PauliString", "sparse", "sparse dict"])
+    def test_identity_gives_identity_term(self, identity, kwargs):
+        assert pauli_term(identity, 2.0, **kwargs) == IdentityTerm(3, 2.0)
+
+    @pytest.mark.parametrize("string, kwargs", [
+        ("XZI", {}),
+        (PauliString.from_dense("XZI"), {}),
+        (((0, "X"), (1, "Z")), {"num_qubits": 3}),
+        ({0: "X", 1: "Z"}, {"num_qubits": 3}),
+    ], ids=["dense", "PauliString", "sparse", "sparse dict"])
+    def test_non_identity_gives_single_pauli_term(self, string, kwargs):
+        term = pauli_term(string, 0.5, **kwargs)
+        assert type(term) is SinglePauliTerm
+        assert term == SinglePauliTerm("XZI", 0.5)
+
+    def test_sparse_requires_num_qubits(self):
+        with pytest.raises(ValueError, match="num_qubits is required"):
+            pauli_term((), 0.5)
+
+    @pytest.mark.parametrize("string", ["III", "XZI"])
+    def test_with_spectral_data_is_passed_through(self, string):
+        assert pauli_term(string, 0.5)._stored_spectral_data() is not None
+        lazy = pauli_term(string, 0.5, with_spectral_data=False)
+        assert lazy._stored_spectral_data() is None
+        assert lazy == pauli_term(string, 0.5)
+
+
+class TestIdentityTerm:
+    @pytest.mark.parametrize("coefficient", [0.7, -0.7, 0.0])
+    def test_spectral_data(self, coefficient):
+        term = IdentityTerm(3, coefficient)
+        assert term.spectral_norm() == abs(coefficient)
+        assert term.spectral_midpoint() == coefficient
+        assert term.spectral_half_width() == 0.0
+        assert term.spectral_data_is_exact()
+
+    def test_spectral_data_skipped(self):
+        term = IdentityTerm(2, -0.5, with_spectral_data=False)
+        assert term.spectral_norm() == 0.5
+        assert term.spectral_midpoint() == -0.5
+        assert term == IdentityTerm(2, -0.5)
+
+    def test_accessors(self):
+        term = IdentityTerm(3, -0.25)
+        assert term.num_qubits() == 3
+        assert term.is_hermitian()
+        assert term.to_pauli_strings() == {PauliString.from_dense("III"): -0.25}
+        assert repr(term) == "IdentityTerm(3, -0.25)"
+        assert str(term).split() == ["-2.500e-01", "III"]
+
+    def test_equality_depends_on_num_qubits_and_coefficient(self):
+        term = IdentityTerm(3, 0.5)
+        assert term == IdentityTerm(3, 0.5)
+        assert term != IdentityTerm(3, 0.25)
+        assert term != IdentityTerm(2, 0.5)
+        assert term != SinglePauliTerm("XZI", 0.5)
+
+    def test_to_dense_matrix(self):
+        np.testing.assert_allclose(
+            IdentityTerm(2, -0.7).to_dense_matrix(), -0.7 * np.eye(4), atol=1e-12)
+
+    def test_sign_controlled(self):
+        assert IdentityTerm(3, -0.25).sign_controlled() == SinglePauliTerm("ZIII", 0.25)
+
+    def test_evolution_operator_arguments(self):
+        term = IdentityTerm(3, -0.25)
+        op = term.generate_evolution_operator(
+            0.3, 1.1, is_adjoint=True, ctrl_values=(1,), controlled_rotation_method="ancilla",
+            omit_control_phase=True)
+        assert op == PauliStringEvolution(
+            "III", -0.25, 0.3, 1.1, is_adjoint=True, ctrl_values=(1,),
+            controlled_rotation_method="ancilla", omit_control_phase=True)
+        op = term.generate_evolution_operator(
+            0.3, 1.1, ctrl_values=(1, 0), multi_control_method="direct")
+        assert op == PauliStringEvolution(
+            "III", -0.25, 0.3, 1.1, ctrl_values=(1, 0), multi_control_method="direct")
+
+    def test_evolution_operator_is_only_a_global_phase(self):
+        cbloq = IdentityTerm(3, -0.25).generate_evolution_operator(0.3, 1.1).decompose_bloq()
+        assert [type(binst.bloq).__name__ for binst in cbloq.bloq_instances] == ["GlobalPhase"]
+
+    def test_controlled_evolution_operator_adds_no_gates_if_control_phase_is_omitted(self):
+        op = IdentityTerm(3, -0.25).generate_evolution_operator(
+            0.3, 1.1, ctrl_values=(1,), controlled_rotation_method="ancilla",
+            omit_control_phase=True)
+        assert not list(op.decompose_bloq().bloq_instances)
+
+    def test_evolution_operator_matrix(self):
+        unitary = IdentityTerm(2, -0.25).generate_evolution_operator(0.3, 1.1).tensor_contract()
+        expected = np.exp(-1j * -0.25 * 0.3 / 1.1) * np.eye(4)
+        np.testing.assert_allclose(unitary, expected, atol=1e-12)
+
+    def test_operator_key_and_combine_with(self):
+        term = IdentityTerm(3, 0.5)
+        assert term.operator_key() == IdentityTerm(3, -0.1).operator_key()
+        assert term.operator_key() != IdentityTerm(2, 0.5).operator_key()
+        assert term.combine_with(IdentityTerm(3, -0.25)) == IdentityTerm(3, 0.25)
+        assert term.combine_with(IdentityTerm(3, -0.5)) == IdentityTerm(3, 0.0)
+
+    def test_operator_key_sorts_before_pauli_terms(self):
+        terms = [SinglePauliTerm("IIZ", 1.0), IdentityTerm(3, 1.0), SinglePauliTerm("XII", 1.0)]
+        ordered = sorted(terms, key=lambda term: term.operator_key())
+        assert ordered[0] == IdentityTerm(3, 1.0)
+
+    def test_combine_with_rejects_unlike_terms(self):
+        term = IdentityTerm(3, 0.5)
+        with pytest.raises(ValueError, match="not like terms"):
+            term.combine_with(IdentityTerm(2, 0.5))
+        with pytest.raises(ValueError, match="not like terms"):
+            term.combine_with(SinglePauliTerm("XZI", 0.5))
+
+    @pytest.mark.parametrize("num_qubits", [0, -1])
+    def test_num_qubits_must_be_positive(self, num_qubits):
+        with pytest.raises(ValueError, match="positive integer"):
+            IdentityTerm(num_qubits, 0.5)
+
+    @pytest.mark.parametrize("num_qubits", [True, 2.0, "2", None])
+    def test_num_qubits_must_be_an_integer(self, num_qubits):
+        with pytest.raises(TypeError, match="must be an integer"):
+            IdentityTerm(num_qubits, 0.5)
+
+    def test_numpy_integer_num_qubits_is_stored_as_int(self):
+        assert type(IdentityTerm(np.int64(3), 0.5).num_qubits()) is int
+
+    @pytest.mark.parametrize("raw, error, match", [
+        (0.25j, ValueError, "must be real"),
+        (float("nan"), ValueError, "must be finite"),
+        (True, TypeError, "real number"),
+        ("0.5", TypeError, "real number"),
+    ])
+    def test_invalid_coefficient_is_rejected(self, raw, error, match):
+        with pytest.raises(error, match=match):
+            IdentityTerm(3, raw)

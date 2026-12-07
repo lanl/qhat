@@ -1,7 +1,7 @@
 import networkx as nx
 from collections import defaultdict
 
-from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from qhat.common.terms.single_pauli_term import pauli_term
 
 #TODO: The type of pauli_strings is a generator object; is it necessary for the output to also be a generator object,
 #  or is an explicit list fine?
@@ -54,20 +54,21 @@ def magnitude(terms):
     #       the round trip.
     def key(t):
         pauli_string, coeff = t
-        return SinglePauliTerm(pauli_string, coeff).spectral_norm()
+        return pauli_term(pauli_string, coeff).spectral_norm()
 
     return dict(sorted(terms, key=key, reverse=True))
 
 
 def lexicographical(terms):
     """
-    Sort lexicographically by Pauli string in dense format (e.g. XIIYIZ)
-    We assume that I < X < Y < Z in the lexicographical ordering
+    Sort lexicographically by the term's `operator_key()`: by Pauli string in dense format (e.g.
+    XIIYIZ) with I < X < Y < Z, and the identity first.
     """
 
+    # TODO: As in `magnitude`, build the terms once ordering works on terms directly.
     def key(t):
-        pauli_string = t[0]
-        return pauli_string
+        pauli_string, coeff = t
+        return pauli_term(pauli_string, coeff).operator_key()
 
     return dict(sorted(terms, key=key))
 

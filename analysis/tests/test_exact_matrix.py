@@ -79,15 +79,11 @@ def test_hamiltonian_to_dense_matrix_known_eigenvalues():
     assert np.allclose(sorted(eigenvalues), sorted(expected))
 
 
-def test_hamiltonian_to_dense_matrix_identity():
-    """Test Hamiltonian that's just identity."""
+def test_identity_only_hamiltonian_is_rejected():
+    """A Hamiltonian that is just the identity (dense 'II' form) is rejected."""
     pauli_data = {'II': 2.5}
-    hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
-
-    H_matrix = hamiltonian.to_dense_matrix()
-
-    expected = 2.5 * np.eye(4, dtype=complex)
-    assert np.allclose(H_matrix, expected)
+    with pytest.raises(ValueError, match="just the identity"):
+        Hamiltonian.from_pauli_strings(pauli_data, 2)
 
 
 def test_hamiltonian_to_dense_matrix_pauli_x():
@@ -232,15 +228,11 @@ def test_single_qubit_hamiltonian():
     assert np.allclose(sorted(eigenvalues), [-1, 1])
 
 
-def test_empty_hamiltonian():
-    """Test with only identity term."""
-    pauli_data = {'II': 1.0}
-    hamiltonian = Hamiltonian.from_pauli_strings(pauli_data, 2)
-
-    H_matrix = hamiltonian.to_dense_matrix()
-
-    expected = np.eye(4, dtype=complex)
-    assert np.allclose(H_matrix, expected)
+def test_empty_pauli_string_hamiltonian_is_rejected():
+    """A Hamiltonian whose only term is the sparse empty (identity) string is rejected."""
+    pauli_data = {(): 1.0}
+    with pytest.raises(ValueError, match="just the identity"):
+        Hamiltonian.from_pauli_strings(pauli_data, 2)
 
 
 if __name__ == "__main__":

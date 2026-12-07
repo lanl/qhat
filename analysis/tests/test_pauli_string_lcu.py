@@ -66,6 +66,21 @@ def test_pauli_string_lcu2():
     np.testing.assert_array_almost_equal(unitarymx[0:4,0:4], scale * H_matrix)
 
 
+def test_pauli_string_lcu_with_identity():
+    """The identity term is accepted and encoded as an ordinary LCU term."""
+    H = Hamiltonian.from_pauli_strings({'XX': 1.0, 'II': 1.0, 'ZY': 2.0}, 2)
+    H_matrix = H.to_dense_matrix()
+
+    # A coarse energy error keeps the alias-sampling registers small enough to tensor-contract;
+    # the weights 1:1:2 are exact at that precision.
+    unitaryop = PauliStringLCU(H, 'AS', energy_error=5.0)
+    unitarymx = unitaryop.tensor_contract()
+
+    alpha = np.sum(np.abs(list(H.to_pauli_strings().values())))
+    assert alpha == pytest.approx(4.0)
+    np.testing.assert_array_almost_equal(unitarymx[0:4,0:4], H_matrix / alpha)
+
+
 # Define a wrapper class to make a QHAT PauliString Hamiltonian behave
 # like a PyLIQTR ProblemInstance
 class PauliStringInstance(Hamiltonian, ProblemInstance):

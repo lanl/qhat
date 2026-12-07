@@ -1,12 +1,26 @@
 from abc import ABC, abstractmethod
-from typing import Optional, Tuple
+from typing import ClassVar, Optional, Tuple
 
 from qhat.common import controls
 from qhat.common.pauli_string import PauliString
 from qhat.common.terms.spectral_data import SpectralData
 
+# Term key_rank values:
+# -- Test-only term types should use values > 1,000,000,000.
+# -- Leave gaps for term families and new types that interpose between existing types.
+# -- The actual _value_ of a key_rank should never matter in any persistent sense, only its
+#    relative rank compared to other term types.  That way key_rank values can be changed with no
+#    impact so long as they retain the same ordering.
+# -- Table of non-test values in use:
+#    0: identity (identity terms can be treated specially so they always sort first)
+#    10: single Pauli strings
+
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
+
+    Each subclass sets the class attribute `key_rank`, a unique integer that orders the term types
+    among themselves (see `operator_key`).  The comment above this class lists the values in use and
+    the conventions for choosing one.
 
     Terms must be immutable value objects with `__eq__` and `__hash__`, because bloqs such as
     `Trotterization` hold them and need to compare and hash equal when built from equal terms.
@@ -39,7 +53,15 @@ class BaseTerm(ABC):
              eigenvalue computation and satisfy norm = |midpoint| + half-width; for a
              non-Hermitian term, the midpoint and half-width raise ValueError;
           -- a term built with `with_spectral_data=False` gives the same values on demand and
-             compares and hashes equal to one built by default.
+             compares and hashes equal to one built by default;
+          -- `operator_key` is hashable and equal for equal terms, and keys can be sorted; for terms
+             with equal keys, `combine_with` returns a term with the same key whose matrix is the
+             sum of the two matrices; and no key is shared by two term classes, and no
+             `key_rank` by two classes.
+    -- Combining like terms and ordering (see "Combining like terms" below): choose an unused
+       `key_rank`, and implement `operator_key` and `combine_with`.  A type whose operator could
+       be the identity rejects it in its constructor and offers a factory (like `pauli_term`)
+       that returns an `IdentityTerm` in that case.
     -- Spectral data (see "Spectral data" below): implement `compute_spectral_data`, add a field
        `_spectral_data` that is excluded from equality, hashing and the repr, accept a
        `with_spectral_data` argument in the constructor, and return the field from
@@ -49,6 +71,8 @@ class BaseTerm(ABC):
     -- Put tests for behavior specific to your class in its own class in that file, like
        `TestSinglePauliTerm`.
     """
+
+    key_rank: ClassVar[int]
 
     @abstractmethod
     def num_qubits(self) -> int:
@@ -226,27 +250,33 @@ class BaseTerm(ABC):
                 f"The spectral {name} of {self!r} is undefined because the term is not Hermitian.")
 
     # ---------------------------------------------------------------------------------------------
-    # Combining like terms (NOT YET DESIGNED; there is deliberately no interface here yet)
+    # Combining like terms
     #
-    # Terms such as +P and -P that are multiples of the same operator can be replaced by a single
-    # term.  Several places in the code do this or special-case the identity, each in its own way,
-    # and a general term-combining interface should be designed once, by reviewing all of them and
-    # all the term types:
-    #   -- `Hamiltonian.from_pauli_strings` merges duplicate Pauli strings at construction.  Other
-    #      constructors, including `Hamiltonian(...)` itself, do not combine anything.
-    #   -- `Hamiltonian.to_pauli_strings` (a temporary bridge) sums coefficients per string.
-    #   -- `Hamiltonian.shift_energy` finds the identity term (a SinglePauliTerm with the empty
-    #      string), adds to its coefficient, and drops the term if the shift cancels it.
-    #   -- `Hamiltonian.compute_spectrum_bounds` merges SinglePauliTerms with the same string and
-    #      separates the identity, both by checking for SinglePauliTerm.  Other term types are
-    #      not combined.  For a Hamiltonian built by `from_pauli_strings` this repeats work that
-    #      was already done.
-    #   -- `Trotterization` (`combine_terms`, in `common/trotter_flattened.py`) merges *adjacent*
-    #      identical terms in the expanded step sequence.  That depends on the order of terms,
-    #      unlike combining like terms in a Hamiltonian.
-    # Open questions: should combining happen once, in the `Hamiltonian` constructor?  Is the
-    # identity a distinct term type?  May combining change the term order used by Trotterization?
-    # Can terms of different types combine (e.g. two diagonal operators)?
+    # Terms such as +P and -P that are multiples of the same operator are like terms, and can be
+    # replaced by a single term.  This can improve circuit depths in multiple ways, including
+    # tighter eigenvalue bounds and less terms in expansion methods such as Trotterization.
+
+    @abstractmethod
+    def operator_key(self):
+        """A hashable, ordered value that identifies the operator this term is a multiple of.
+
+        Terms with equal keys are like terms and can be combined with `combine_with`.  The keys of
+        all terms, of any type, are totally ordered, so sorting by this key gives the lexicographic
+        order of the operators (ignoring coefficients).  Build it as `(self.key_rank, payload)`:
+        `key_rank` is the class's own number, so terms of different types never combine and
+        compare by rank, and the payload is compared only between terms of the same type, so it
+        need only be ordered within the type.
+        """
+        pass
+
+    @abstractmethod
+    def combine_with(self, other):
+        """The sum of this term and a like term `other` (one with the same `operator_key`).
+
+        The result has the same key.  Its coefficient may be zero: the calling site, not the term,
+        decides whether to drop it.  Raises ValueError if `other` is not a like term.
+        """
+        pass
 
     @abstractmethod
     def __str__(self) -> str:
