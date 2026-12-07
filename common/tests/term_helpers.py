@@ -22,9 +22,11 @@ class FakeNonHermitianTerm(BaseTerm):
     """A test-only non-Hermitian term: a Pauli string times a non-real coefficient.
 
     No real term type is non-Hermitian yet, so this lets tests check that code needing Hermitian
-    terms rejects it.  E.g. `FakeNonHermitianTerm("XZ", 0.5j)`; summed with
-    `FakeNonHermitianTerm("XZ", -0.5j)` it gives a Hermitian (zero) operator.
+    terms rejects it.  E.g. `FakeNonHermitianTerm("XZ", 0.5j)`.  (Like terms combine,
+    so only a sum that is still non-real is allowed.)
     """
+
+    key_rank = 1_000_000_001
 
     pauli_string: PauliString
     coefficient: complex
@@ -66,8 +68,14 @@ class FakeNonHermitianTerm(BaseTerm):
     def to_pauli_strings(self):
         raise ValueError(f"{self!r} is not Hermitian, so its Pauli coefficients are not real.")
 
-    def combine_key(self):
-        return None
+    def operator_key(self):
+        return (self.key_rank, self.pauli_string)
+
+    def combine_with(self, other):
+        if other.operator_key() != self.operator_key():
+            raise ValueError(f"{self!r} and {other!r} are not like terms.")
+        return FakeNonHermitianTerm(
+            self.pauli_string.to_dense(), self.coefficient + other.coefficient)
 
     def __str__(self) -> str:
         return f"{self.coefficient} {self.pauli_string.to_dense()}"
@@ -85,6 +93,8 @@ class FakeNumberTerm(BaseTerm):
     this lets tests exercise a nonzero midpoint.  Only what spectral-data tests need is
     implemented.
     """
+
+    key_rank = 1_000_000_002
 
     qubit: int
     total_qubits: int
@@ -130,8 +140,8 @@ class FakeNumberTerm(BaseTerm):
     def to_pauli_strings(self):
         raise NotImplementedError
 
-    def combine_key(self):
-        return (FakeNumberTerm, self.qubit, self.total_qubits)
+    def operator_key(self):
+        return (self.key_rank, self.qubit, self.total_qubits)
 
     def combine_with(self, other):
         return FakeNumberTerm(self.qubit, self.total_qubits, self.coefficient + other.coefficient)

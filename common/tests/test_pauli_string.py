@@ -169,3 +169,17 @@ def test_as_pauli_string_ignores_num_qubits_for_dense_and_pauli_string():
 def test_as_pauli_string_sparse_requires_num_qubits():
     with pytest.raises(ValueError, match="num_qubits is required"):
         as_pauli_string(((0, "X"),))
+
+
+def test_ordering_is_lexicographic_with_i_x_y_z():
+    strings = ["IIII", "IIIZ", "IXII", "XIII", "XYZI", "YIII", "ZIII"]
+    shuffled = [strings[i] for i in (4, 0, 6, 2, 5, 1, 3)]
+    ordered = sorted(PauliString.from_dense(s) for s in shuffled)
+    assert [p.to_dense() for p in ordered] == strings
+
+
+def test_ordering_puts_fewer_qubits_first_and_compares_equal_strings_as_equal():
+    assert PauliString.from_dense("ZZ") < PauliString.from_dense("III")
+    assert PauliString.from_dense("XY") <= PauliString.from_dense("XY")
+    assert not PauliString.from_dense("XY") < PauliString.from_dense("XY")
+    assert PauliString.from_dense("YI") > PauliString.from_dense("XZ")

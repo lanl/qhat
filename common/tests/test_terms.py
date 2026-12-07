@@ -82,14 +82,28 @@ def test_every_term_class_is_registered():
     assert not missing, f"Add examples to TERM_EXAMPLES in {__file__} for: {sorted(missing)}"
 
 
-def test_combine_keys_never_match_across_classes():
+def test_operator_keys_never_match_across_classes():
     owners = {}
     for cls, make_examples in TERM_EXAMPLES.items():
         for term in make_examples():
-            key = term.combine_key()
-            if key is not None:
-                assert owners.setdefault(key, cls) is cls, (
-                    f"{cls.__name__} and {owners[key].__name__} share the combine key {key!r}")
+            key = term.operator_key()
+            assert owners.setdefault(key, cls) is cls, (
+                f"{cls.__name__} and {owners[key].__name__} share the combine key {key!r}")
+
+
+def test_key_ranks_are_distinct_integers():
+    owners = {}
+    for cls in TERM_EXAMPLES:
+        assert isinstance(cls.key_rank, int), f"{cls.__name__}.key_rank must be an integer"
+        assert owners.setdefault(cls.key_rank, cls) is cls, (
+            f"{cls.__name__} and {owners[cls.key_rank].__name__} share key_rank {cls.key_rank}")
+
+
+def test_operator_keys_sort_across_classes():
+    terms = [term for make_examples in TERM_EXAMPLES.values() for term in make_examples()]
+    keys = sorted(term.operator_key() for term in terms)
+    ranks = [key[0] for key in keys]
+    assert ranks == sorted(ranks)
 
 
 class TestTermContract:
@@ -269,36 +283,28 @@ class TestTermContract:
             # Computing on demand does not cache the result on the term.
             assert lazy._stored_spectral_data() is None
 
-    def test_combine_key_is_hashable_and_equal_for_equal_terms(self, make_examples):
+    def test_operator_key_is_hashable_and_equal_for_equal_terms(self, make_examples):
         for term, same in zip(make_examples(), make_examples()):
-            key = term.combine_key()
-            if key is not None:
-                hash(key)
-            assert key == same.combine_key()
+            key = term.operator_key()
+            hash(key)
+            assert key == same.operator_key()
 
     def test_combine_with(self, make_examples):
         examples = make_examples()
         for i, term in enumerate(examples):
-            key = term.combine_key()
-            if key is None:
-                for other in examples:
-                    with pytest.raises(TypeError):
-                        term.combine_with(other)
-                continue
+            key = term.operator_key()
             for other in examples[i + 1:]:
-                if other.combine_key() != key:
+                if other.operator_key() != key:
                     continue
                 combined = term.combine_with(other)
-                assert combined.combine_key() == key
+                assert combined.operator_key() == key
                 np.testing.assert_allclose(
                     combined.to_dense_matrix(),
                     term.to_dense_matrix() + other.to_dense_matrix(), atol=1e-12)
 
-    def test_examples_include_like_terms_if_the_key_is_not_none(self, make_examples):
-        examples = make_examples()
-        keys = [term.combine_key() for term in examples if term.combine_key() is not None]
-        if keys:
-            assert len(keys) > len(set(keys)), "Add a pair of like terms to the examples."
+    def test_examples_include_like_terms(self, make_examples):
+        keys = [term.operator_key() for term in make_examples()]
+        assert len(keys) > len(set(keys)), "Add a pair of like terms to the examples."
 
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
@@ -337,14 +343,20 @@ class TestSinglePauliTerm:
         with pytest.raises(ValueError, match="IdentityTerm"):
             SinglePauliTerm(identity, 2.0, **kwargs)
 
-    def test_combine_key_and_combine_with(self):
+    def test_operator_key_and_combine_with(self):
         term = SinglePauliTerm("XZI", 0.5)
         like = SinglePauliTerm(((0, "X"), (1, "Z")), -0.25, num_qubits=3)
-        assert term.combine_key() == like.combine_key()
-        assert term.combine_key() != SinglePauliTerm("XZY", 0.5).combine_key()
-        assert term.combine_key() != SinglePauliTerm("XZ", 0.5).combine_key()
+        assert term.operator_key() == like.operator_key()
+        assert term.operator_key() != SinglePauliTerm("XZY", 0.5).operator_key()
+        assert term.operator_key() != SinglePauliTerm("XZ", 0.5).operator_key()
         assert term.combine_with(like) == SinglePauliTerm("XZI", 0.25)
         assert term.combine_with(term) == SinglePauliTerm("XZI", 1.0)
+
+    def test_operator_keys_sort_lexicographically_ignoring_coefficients(self):
+        strings = ["ZII", "XZI", "IXY", "XXX", "YII", "IIZ"]
+        terms = [SinglePauliTerm(s, 0.5 + i) for i, s in enumerate(strings)]
+        ordered = sorted(terms, key=lambda term: term.operator_key())
+        assert [term.dense_string() for term in ordered] == sorted(strings)
 
     def test_combine_with_can_give_zero_coefficient(self):
         combined = SinglePauliTerm("XZI", 0.5).combine_with(SinglePauliTerm("XZI", -0.5))
@@ -357,8 +369,8 @@ class TestSinglePauliTerm:
         with pytest.raises(ValueError, match="not like terms"):
             term.combine_with(IdentityTerm(3, 0.5))
 
-    def test_combine_key_differs_from_identity_term(self):
-        assert SinglePauliTerm("XZI", 0.5).combine_key() != IdentityTerm(3, 0.5).combine_key()
+    def test_operator_key_differs_from_identity_term(self):
+        assert SinglePauliTerm("XZI", 0.5).operator_key() != IdentityTerm(3, 0.5).operator_key()
 
     @pytest.mark.parametrize("raw, expected", [
         (2, 2.0),
@@ -543,12 +555,17 @@ class TestIdentityTerm:
         expected = np.exp(-1j * -0.25 * 0.3 / 1.1) * np.eye(4)
         np.testing.assert_allclose(unitary, expected, atol=1e-12)
 
-    def test_combine_key_and_combine_with(self):
+    def test_operator_key_and_combine_with(self):
         term = IdentityTerm(3, 0.5)
-        assert term.combine_key() == IdentityTerm(3, -0.1).combine_key()
-        assert term.combine_key() != IdentityTerm(2, 0.5).combine_key()
+        assert term.operator_key() == IdentityTerm(3, -0.1).operator_key()
+        assert term.operator_key() != IdentityTerm(2, 0.5).operator_key()
         assert term.combine_with(IdentityTerm(3, -0.25)) == IdentityTerm(3, 0.25)
         assert term.combine_with(IdentityTerm(3, -0.5)) == IdentityTerm(3, 0.0)
+
+    def test_operator_key_sorts_before_pauli_terms(self):
+        terms = [SinglePauliTerm("IIZ", 1.0), IdentityTerm(3, 1.0), SinglePauliTerm("XII", 1.0)]
+        ordered = sorted(terms, key=lambda term: term.operator_key())
+        assert ordered[0] == IdentityTerm(3, 1.0)
 
     def test_combine_with_rejects_unlike_terms(self):
         term = IdentityTerm(3, 0.5)

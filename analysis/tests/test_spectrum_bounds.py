@@ -93,7 +93,7 @@ class TestMixedTerms:
 
 
 def test_non_hermitian_term_raises():
-    H = Hamiltonian([FakeNonHermitianTerm("ZZ", 0.5j), FakeNonHermitianTerm("ZZ", -0.5j)], 2)
+    H = Hamiltonian([FakeNonHermitianTerm("ZZ", 0.5j), FakeNonHermitianTerm("XX", 0.5j)], 2)
     with pytest.raises(ValueError, match="not Hermitian"):
         H.compute_spectrum_bounds()
 

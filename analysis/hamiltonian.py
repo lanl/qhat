@@ -74,9 +74,15 @@ def _pauli_terms_from_qubit_operator(qubit_operator, num_qubits):
 
 def _combine_like_terms(terms, num_qubits):
     """
-    Validate `terms` and combine like terms; return a tuple.
+    Validate `terms`, combine like terms, and return the result as a tuple.
 
-    See `Hamiltonian.__init__` for the rules.  A term with no combine key is a group of one.
+    Raises TypeError if a term is not a `BaseTerm`, and ValueError if there are no terms, a term
+    has the wrong number of qubits, everything cancels, or only the identity remains.
+
+    Like terms (equal `operator_key()`) are summed with `combine_with`, and the sum takes the place
+    of the first of them.  A sum is dropped if its spectral norm is at most `DEFAULT_RTOL` times
+    the largest norm among the terms that went into it, so +P and -P cancel up to round-off.  The
+    `IdentityTerm`, if any, goes first.  See `Hamiltonian.__init__` for the user-facing rules.
     """
     terms = list(terms)
     if not terms:
@@ -92,20 +98,23 @@ def _combine_like_terms(terms, num_qubits):
         if term.num_qubits() != num_qubits:
             raise ValueError(f"Mismatch in number of qubits.  Term {term} has "
                              f"{term.num_qubits()} qubits but should have {num_qubits}.")
-    # group key -> (combined term, largest spectral norm among the inputs)
+    # Group like terms.  `groups` is a dict (insertion-ordered, so a group stays where its first
+    # term was): operator key -> (combined term so far, largest spectral norm among its inputs).
     groups = {}
     for term in terms:
-        key = term.combine_key()
-        if key is None:
-            key = object()
+        key = term.operator_key()
         norm = term.spectral_norm()
         if key in groups:
             combined, max_norm = groups[key]
             groups[key] = (combined.combine_with(term), max(max_norm, norm))
         else:
             groups[key] = (term, norm)
+    # Drop groups that cancelled.  The tolerance is relative to the largest input, so exact
+    # cancellation (up to round-off) is dropped but a small real remainder is kept, as in
+    # 1e6 - 1e6 + 1.
     kept = [combined for combined, max_norm in groups.values()
             if combined.spectral_norm() > DEFAULT_RTOL * max_norm]
+    # The identity commutes with everything, so move it to the front.
     identities = [term for term in kept if isinstance(term, IdentityTerm)]
     others = [term for term in kept if not isinstance(term, IdentityTerm)]
     if not kept:
@@ -140,8 +149,8 @@ class Hamiltonian:
 
         This is the one place where like terms are combined (see "Combining like terms" in
         `BaseTerm`):
-        -- Terms with equal `combine_key()` are summed with `combine_with`, and the combined term
-           takes the position of its first occurrence.  A term whose key is None is never combined.
+        -- Terms with equal `operator_key()` are summed with `combine_with`, and the combined term
+           takes the position of its first occurrence.
         -- The `IdentityTerm`, if any, is moved to the front.  It commutes with every other term,
            so the product of evolution operators is unchanged.
         -- A combined term is dropped if its spectral norm is at most `DEFAULT_RTOL` times the

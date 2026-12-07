@@ -26,6 +26,8 @@ class IdentityTerm(BaseTerm):
     is 0 and the norm is |c|.
     """
 
+    key_rank = 0
+
     _num_qubits: int
     coefficient: float
     _spectral_data: Optional[SpectralData] = attrs.field(default=None, eq=False, repr=False)
@@ -91,11 +93,11 @@ class IdentityTerm(BaseTerm):
     def to_pauli_strings(self) -> dict[PauliString, float]:
         return {PauliString.from_dense("I" * self._num_qubits): self.coefficient}
 
-    def combine_key(self):
-        return (IdentityTerm, self._num_qubits)
+    def operator_key(self):
+        return (self.key_rank, self._num_qubits)
 
     def combine_with(self, other):
-        if other.combine_key() != self.combine_key():
+        if other.operator_key() != self.operator_key():
             raise ValueError(f"{self!r} and {other!r} are not like terms.")
         return IdentityTerm(self._num_qubits, self.coefficient + other.coefficient)
 

@@ -750,12 +750,6 @@ class TestCombineLikeTerms:
                          SinglePauliTerm("XI", -1e6 + 0.5 * DEFAULT_RTOL * 1e6)], 2)
         assert H.terms() == (SinglePauliTerm("ZZ", 1.0),)
 
-    def test_terms_without_a_combine_key_never_combine(self):
-        terms = [FakeNonHermitianTerm("XZ", 0.5j), FakeNonHermitianTerm("XZ", 0.5j),
-                 FakeNonHermitianTerm("XZ", -0.5j)]
-        H = Hamiltonian(terms, 2)
-        assert H.terms() == tuple(terms)
-
     def test_different_types_never_combine(self):
         terms = [FakeNumberTerm(0, 2, 1.0), SinglePauliTerm("ZI", 1.0), FakeNumberTerm(1, 2, 2.0)]
         H = Hamiltonian(terms, 2)

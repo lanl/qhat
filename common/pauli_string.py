@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import total_ordering
 from numbers import Integral
 from typing import TypeAlias
 
@@ -74,12 +75,16 @@ def _normalize_sparse(operators: SparsePauliInput, num_qubits: int) -> SparsePau
     return tuple(sorted(normalized))
 
 
+@total_ordering
 @dataclass(frozen=True, slots=True)
 class PauliString:
     """An immutable Pauli string with dense and sparse representations.
 
     Coefficients are intentionally kept outside this class so instances can be
     used as keys in Hamiltonian dictionaries.
+
+    Ordered by number of qubits, then lexicographically by the dense string with I < X < Y < Z
+    (so "IZ" < "XI" < "XY").
     """
 
     num_qubits: int
@@ -125,6 +130,11 @@ class PauliString:
     ) -> "PauliString":
         """Construct from sparse ``(index, operator)`` pairs or a mapping."""
         return cls(num_qubits=num_qubits, _operators=operators)
+
+    def __lt__(self, other: "PauliString") -> bool:
+        if not isinstance(other, PauliString):
+            return NotImplemented
+        return (self.num_qubits, self.to_dense()) < (other.num_qubits, other.to_dense())
 
     def is_identity(self) -> bool:
         """True if no qubit has a non-identity operator."""

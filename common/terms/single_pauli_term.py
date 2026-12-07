@@ -28,6 +28,8 @@ class SinglePauliTerm(BaseTerm):
     midpoint 0, half-width |c| and norm |c|.
     """
 
+    key_rank = 1
+
     pauli_string: PauliString
     coefficient: float
     _spectral_data: Optional[SpectralData] = attrs.field(default=None, eq=False, repr=False)
@@ -110,11 +112,11 @@ class SinglePauliTerm(BaseTerm):
     def is_hermitian(self) -> bool:
         return True
 
-    def combine_key(self):
-        return (SinglePauliTerm, self.pauli_string)
+    def operator_key(self):
+        return (self.key_rank, self.pauli_string)
 
     def combine_with(self, other):
-        if other.combine_key() != self.combine_key():
+        if other.operator_key() != self.operator_key():
             raise ValueError(f"{self!r} and {other!r} are not like terms.")
         return SinglePauliTerm(self.pauli_string, self.coefficient + other.coefficient)
 

@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Optional, Tuple
+from typing import ClassVar, Optional, Tuple
 
 from qhat.common import controls
 from qhat.common.pauli_string import PauliString
@@ -7,6 +7,11 @@ from qhat.common.terms.spectral_data import SpectralData
 
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
+
+    Each subclass sets the class attribute `key_rank`, a unique integer that orders the term types
+    among themselves (see `operator_key`).  `IdentityTerm` is 0 and `SinglePauliTerm` is 1.  Leave
+    gaps for future term families (e.g. a block of hundreds or thousands per family); test-only
+    term types use values above 1_000_000_000.
 
     Terms must be immutable value objects with `__eq__` and `__hash__`, because bloqs such as
     `Trotterization` hold them and need to compare and hash equal when built from equal terms.
@@ -40,14 +45,14 @@ class BaseTerm(ABC):
              non-Hermitian term, the midpoint and half-width raise ValueError;
           -- a term built with `with_spectral_data=False` gives the same values on demand and
              compares and hashes equal to one built by default;
-          -- `combine_key` is hashable (or None) and equal for equal terms; for terms with equal
-             non-None keys, `combine_with` returns a term with the same key whose matrix is the
-             sum of the two matrices; for a term with a None key, `combine_with` raises
-             TypeError; and no key is shared by two term classes.
-    -- Combining like terms (see "Combining like terms" below): implement `combine_key` and, if
-       the key is not None, override `combine_with`.  A type whose operator could be the identity
-       rejects it in its constructor and offers a factory (like `pauli_term`) that returns an
-       `IdentityTerm` in that case.
+          -- `operator_key` is hashable and equal for equal terms, and keys can be sorted; for terms
+             with equal keys, `combine_with` returns a term with the same key whose matrix is the
+             sum of the two matrices; and no key is shared by two term classes, and no
+             `key_rank` by two classes.
+    -- Combining like terms and ordering (see "Combining like terms" below): choose an unused
+       `key_rank`, and implement `operator_key` and `combine_with`.  A type whose operator could
+       be the identity rejects it in its constructor and offers a factory (like `pauli_term`)
+       that returns an `IdentityTerm` in that case.
     -- Spectral data (see "Spectral data" below): implement `compute_spectral_data`, add a field
        `_spectral_data` that is excluded from equality, hashing and the repr, accept a
        `with_spectral_data` argument in the constructor, and return the field from
@@ -57,6 +62,8 @@ class BaseTerm(ABC):
     -- Put tests for behavior specific to your class in its own class in that file, like
        `TestSinglePauliTerm`.
     """
+
+    key_rank: ClassVar[int]
 
     @abstractmethod
     def num_qubits(self) -> int:
@@ -238,9 +245,10 @@ class BaseTerm(ABC):
     #
     # Terms such as +P and -P that are multiples of the same operator are like terms, and can be
     # replaced by a single term.  `Hamiltonian.__init__` is the only place where this is done: it
-    # groups terms by `combine_key`, a combined term takes the position of the first occurrence,
+    # groups terms by `operator_key`, a combined term takes the position of the first occurrence,
     # the `IdentityTerm` is moved to the front, and results that are nearly zero are dropped.
-    # Terms of different types do not combine.
+    # Terms of different types do not combine.  The same key also serves as the sort key for
+    # ordering terms lexicographically.
     #
     # Two other operations are deliberately separate:
     #   -- `Hamiltonian.to_pauli_strings` sums coefficients per Pauli string.  That is a conversion
@@ -250,25 +258,26 @@ class BaseTerm(ABC):
     #      unlike combining like terms in a Hamiltonian.
 
     @abstractmethod
-    def combine_key(self):
-        """A hashable value that is equal for like terms, or None if this term never combines.
+    def operator_key(self):
+        """A hashable, ordered value that identifies the operator this term is a multiple of.
 
-        Terms with equal non-None keys are like terms (multiples of the same operator) and can be
-        combined with `combine_with`.  The key is compared for equality only; it is not an
-        ordering and must not be used for sorting.  The key includes the term's type, so terms of
-        different types never combine.
+        Terms with equal keys are like terms and can be combined with `combine_with`.  The keys of
+        all terms, of any type, are totally ordered, so sorting by this key gives the lexicographic
+        order of the operators (ignoring coefficients).  Build it as `(self.key_rank, payload)`:
+        `key_rank` is the class's own number, so terms of different types never combine and
+        compare by rank, and the payload is compared only between terms of the same type, so it
+        need only be ordered within the type.
         """
         pass
 
+    @abstractmethod
     def combine_with(self, other):
-        """The sum of this term and a like term `other` (one with the same `combine_key`).
+        """The sum of this term and a like term `other` (one with the same `operator_key`).
 
         The result has the same key.  Its coefficient may be zero: the Hamiltonian, not the term,
-        decides whether to drop it.  Types whose key is not None must override this; the default
-        is for terms that never combine, and raises TypeError.  Overrides raise ValueError if
-        `other` is not a like term.
+        decides whether to drop it.  Raises ValueError if `other` is not a like term.
         """
-        raise TypeError(f"{self!r} does not combine.")
+        pass
 
     @abstractmethod
     def __str__(self) -> str:
