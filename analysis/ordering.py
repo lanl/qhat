@@ -61,13 +61,14 @@ def magnitude(terms):
 
 def lexicographical(terms):
     """
-    Sort lexicographically by Pauli string in dense format (e.g. XIIYIZ)
-    We assume that I < X < Y < Z in the lexicographical ordering
+    Sort lexicographically by the term's `operator_key()`: by Pauli string in dense format (e.g.
+    XIIYIZ) with I < X < Y < Z, and the identity first.
     """
 
+    # TODO: As in `magnitude`, build the terms once ordering works on terms directly.
     def key(t):
-        pauli_string = t[0]
-        return pauli_string
+        pauli_string, coeff = t
+        return pauli_term(pauli_string, coeff).operator_key()
 
     return dict(sorted(terms, key=key))
 

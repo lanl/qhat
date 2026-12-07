@@ -72,3 +72,12 @@ def test_encode_ramped_trotter_orders_hamiltonian_with_identity(caplog):
     assert "Unable to sort terms" not in caplog.text
     assert trotter.hamiltonian_terms == (
         SinglePauliTerm("XI", 3.0), SinglePauliTerm("ZI", 1.0), IdentityTerm(2, 0.5))
+
+
+def test_lexicographical_ordering_puts_identity_first_then_sorts_strings():
+    pauli_strings = {"ZI": 1.0, "XY": 0.1, "II": 5.0, "IZ": 7.0, "YI": 0.5}
+
+    ordered = reorder_paulis(pauli_strings, "lexicographical")
+
+    assert list(ordered) == ["II", "IZ", "XY", "YI", "ZI"]
+    assert ordered["XY"] == 0.1
