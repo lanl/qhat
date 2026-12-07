@@ -5,13 +5,22 @@ from qhat.common import controls
 from qhat.common.pauli_string import PauliString
 from qhat.common.terms.spectral_data import SpectralData
 
+# Term key_rank values:
+# -- Test-only term types should use values > 1,000,000,000.
+# -- Leave gaps for term families and new types that interpose between existing types.
+# -- The actual _value_ of a key_rank should never matter in any persistent sense, only its
+#    relative rank compared to other term types.  That way key_rank values can be changed with no
+#    impact so long as they retain the same ordering.
+# -- Table of non-test values in use:
+#    0: identity (identity terms can be treated specially so they always sort first)
+#    10: single Pauli strings
+
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
 
     Each subclass sets the class attribute `key_rank`, a unique integer that orders the term types
-    among themselves (see `operator_key`).  `IdentityTerm` is 0 and `SinglePauliTerm` is 1.  Leave
-    gaps for future term families (e.g. a block of hundreds or thousands per family); test-only
-    term types use values above 1_000_000_000.
+    among themselves (see `operator_key`).  The comment above this class lists the values in use and
+    the conventions for choosing one.
 
     Terms must be immutable value objects with `__eq__` and `__hash__`, because bloqs such as
     `Trotterization` hold them and need to compare and hash equal when built from equal terms.

@@ -28,7 +28,7 @@ class SinglePauliTerm(BaseTerm):
     midpoint 0, half-width |c| and norm |c|.
     """
 
-    key_rank = 1
+    key_rank = 10
 
     pauli_string: PauliString
     coefficient: float
