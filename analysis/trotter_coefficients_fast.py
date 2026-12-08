@@ -407,6 +407,26 @@ def _count_c21_triples(N):
     return (N - 1) * N * (2 * N - 1) // 6
 
 
+def _build_c21_k_cdf(N):
+    """Cumulative distribution over k in [0, N-2], with P(k) proportional to (N-1-k)^2.
+
+    Built once per run so each batch draw is O(batch_size log N), not O(N).
+    Example: N=3 -> weights [4, 1] -> cdf [0.8, 1.0].
+    """
+    k_counts = (N - 1 - np.arange(N - 1, dtype=np.int64)) ** 2
+    return np.cumsum(k_counts / k_counts.sum())
+
+
+def _draw_c21_k(cdf, size):
+    """Draw `size` values of k from a CDF built by _build_c21_k_cdf.
+
+    side='right' makes each k occur with probability cdf[k] - cdf[k-1];
+    the clamp guards against cdf[-1] < 1 from floating-point rounding.
+    """
+    k = np.searchsorted(cdf, np.random.random(size), side='right')
+    return np.minimum(k, len(cdf) - 1).astype(np.int64)
+
+
 def generate_all_pairs(N):
     """
     Generate all unique pairs (i, j) with i < j.
@@ -800,13 +820,12 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
 
     total_C21 = _count_c21_triples(N)
     # Number of (i, j) choices for each k is (N-k-1)^2; draw k in proportion
-    k_counts = (N - 1 - np.arange(N - 1, dtype=np.int64)) ** 2
-    k_probs = k_counts / k_counts.sum()
+    k_cdf = _build_c21_k_cdf(N) if N >= 2 else None
     while time.time() - start_time < time_limit / 3:
         # Uniform over all ordered triples: k with probability proportional
         # to its number of (i, j) choices, then i and j independently
         # uniform on [k+1, N)
-        k_vals = np.random.choice(N - 1, size=batch_size, p=k_probs).astype(np.int64)
+        k_vals = _draw_c21_k(k_cdf, batch_size)
         valid_ranges = N - k_vals - 1
         i_vals = k_vals + 1 + np.random.randint(0, valid_ranges)
         j_vals = k_vals + 1 + np.random.randint(0, valid_ranges)

@@ -232,3 +232,26 @@ def test_should_use_exact_tracking_uses_ordered_count():
     # Ordered C21 count grows like N^3/3: tiny memory budget must reject sooner
     assert should_use_exact_tracking(10, time_budget=60)
     assert not should_use_exact_tracking(10, time_budget=60, memory_limit_mb=1e-3)
+
+
+@pytest.mark.parametrize("N", [2, 6, 10])
+def test_c21_k_sampler_matches_weights(N):
+    """k is drawn with probability proportional to (N-1-k)^2 (fixed seed)."""
+    cdf = tcf._build_c21_k_cdf(N)
+    np.random.seed(12345)
+    n = 200_000
+    k = tcf._draw_c21_k(cdf, n)
+    assert k.min() >= 0 and k.max() <= N - 2
+    counts = np.bincount(k, minlength=N - 1)
+    w = (N - 1 - np.arange(N - 1)) ** 2.0
+    expected = n * w / w.sum()
+    chi2 = np.sum((counts - expected) ** 2 / expected)
+    # df = N-2; threshold far above the 99.99% quantile for df <= 8 (~29)
+    assert chi2 < 40.0
+
+
+def test_c21_k_sampler_clamps_when_cdf_short_of_one():
+    cdf = np.array([0.5, 0.9])  # last entry < 1 as after rounding
+    np.random.seed(0)
+    k = tcf._draw_c21_k(cdf, 10_000)
+    assert k.max() == 1 and k.min() == 0
