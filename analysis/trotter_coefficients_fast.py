@@ -404,6 +404,7 @@ def _count_c21_triples(N):
     """Number of (i, j, k) with i > k, j > k (ordered, i == j allowed): sum_{m=1}^{N-1} m^2."""
     if N < 2:
         return 0
+    N = int(N)  # exact Python int; a numpy int64 would overflow near N ~ 3e6
     return (N - 1) * N * (2 * N - 1) // 6
 
 
@@ -413,8 +414,10 @@ def _build_c21_k_cdf(N):
     Built once per run so each batch draw is O(batch_size log N), not O(N).
     Example: N=3 -> weights [4, 1] -> cdf [0.8, 1.0].
     """
-    k_counts = (N - 1 - np.arange(N - 1, dtype=np.int64)) ** 2
-    return np.cumsum(k_counts / k_counts.sum())
+    # float64 weights: int64 (N-1-k)^2 summed over k overflows near N ~ 3e6
+    k_counts = (N - 1 - np.arange(N - 1, dtype=np.float64)) ** 2
+    cdf = np.cumsum(k_counts)
+    return cdf / cdf[-1]
 
 
 def _draw_c21_k(cdf, size):

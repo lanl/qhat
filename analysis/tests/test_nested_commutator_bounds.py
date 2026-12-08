@@ -255,3 +255,22 @@ def test_c21_k_sampler_clamps_when_cdf_short_of_one():
     np.random.seed(0)
     k = tcf._draw_c21_k(cdf, 10_000)
     assert k.max() == 1 and k.min() == 0
+
+
+def test_c21_sampler_and_totals_large_N_no_overflow():
+    N = 5_000_000
+    assert tcf._count_c21_triples(N) == sum_sq_closed_form(N)
+    assert tcf._count_c21_triples(np.int64(N)) == sum_sq_closed_form(N)
+    cdf = tcf._build_c21_k_cdf(N)
+    assert cdf.shape == (N - 1,)
+    assert np.all(np.diff(cdf) >= 0)  # tail steps round to 0 in float64
+    assert cdf[-1] == 1.0
+    np.random.seed(1)
+    k = tcf._draw_c21_k(cdf, 10_000)
+    assert k.min() >= 0 and k.max() <= N - 2
+    # P(k < N/2) = 1 - ((N/2)/N)^3 = 7/8 for weights ~ (N-k)^2
+    assert abs(np.mean(k < N // 2) - 7 / 8) < 0.02
+
+
+def sum_sq_closed_form(N):
+    return (N - 1) * N * (2 * N - 1) // 6
