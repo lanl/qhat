@@ -58,19 +58,19 @@ def run():
         # first-pass computation of energy bounds
         Elo1, Ehi1 = physical_hamiltonian.compute_initial_energy_bounds(state.config_hamiltonian)
 
-        # The QPE energy window [lo, hi) is the range of energies that one full turn of the phase
+        # The QPE energy window [Elo, Ehi) is the range of energies that one full turn of the phase
         # register covers.  It is rounded out from [Elo1, Ehi1] to a whole number of phase qubits
         # (see qpe_energy_window) and keeps the same midpoint.  The Hamiltonian is not shifted: the
         # circuit applies the physical identity coefficient.  Phases are only defined modulo 2 pi,
         # so the analysis unwraps each one relative to the window midpoint E_c, which maps it to
-        # [E_c - pi/t, E_c + pi/t).  Choosing t = 2 pi / (s (hi - lo)) with phase scale factor
-        # s >= 1 makes that interval contain [lo, hi) with room to spare, so no energy in the
+        # [E_c - pi/t, E_c + pi/t).  Choosing t = 2 pi / (s (Ehi - Elo)) with phase scale factor
+        # s >= 1 makes that interval contain [Elo, Ehi) with room to spare, so no energy in the
         # window lands exactly on the wrap-around point and the unwrapping is unambiguous.
-        lo, hi = qpe_energy_window(state.config_algorithm, Elo1, Ehi1)
+        Elo, Ehi = qpe_energy_window(state.config_algorithm, Elo1, Ehi1)
         phase_scale = getattr(state.config_unitary, 'phase_scale_factor', 1.0)
-        tevol_hbar = 2 * math.pi / (phase_scale * (hi - lo))
-        energy_window = (lo, hi)
-        logger.verbose(f"-- QPE energy window = [{lo}, {hi}), midpoint = {(lo + hi) / 2}")
+        tevol_hbar = 2 * math.pi / (phase_scale * (Ehi - Elo))
+        energy_window = (Elo, Ehi)
+        logger.verbose(f"-- QPE energy window = [{Elo}, {Ehi}), midpoint = {(Elo + Ehi) / 2}")
         logger.verbose(f"-- phase scale factor = {phase_scale}")
         logger.verbose(f"-- evolution time = {tevol_hbar} * hbar")
 
@@ -82,9 +82,9 @@ def run():
         tevol_hbar = require_real_scalar("evolution time t/hbar", tevol_hbar)
         if tevol_hbar <= 0:
             raise ValueError(f"Evolution time t/hbar must be positive, got {tevol_hbar}.")
-        if tevol_hbar * (hi - lo) > 2 * math.pi:
+        if tevol_hbar * (Ehi - Elo) > 2 * math.pi:
             logger.warning(
-                f"Evolution time t/hbar = {tevol_hbar} maps the energy window [{lo}, {hi}) onto "
+                f"Evolution time t/hbar = {tevol_hbar} maps the energy window [{Elo}, {Ehi}) onto "
                 f"more than one phase turn: energies more than pi/t = {math.pi / tevol_hbar} from "
                 f"its midpoint alias.")
 
