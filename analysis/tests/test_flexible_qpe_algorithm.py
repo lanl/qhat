@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from qualtran.bloqs.phase_estimation import TextbookQPE
 
-from qhat.analysis.algorithm import build_algorithm, qpe_energy_window
+from qhat.analysis.algorithm import build_algorithm, qpe_energy_margin, qpe_energy_window
 from qhat.analysis.config_types import (
     AlgorithmConfiguration, HamiltonianConfiguration, UnitaryConfiguration)
 from qhat.analysis.file_io import load_state, save_state
@@ -157,13 +157,54 @@ class TestQPEEnergyWindow:
         assert window == pytest.approx((lo, hi))
 
 
+class TestQPEEnergyMargin:
+
+    def test_margin_widens_before_rounding(self):
+        # [-1.4, 1.4) + 0.05 each side = width 3.0 -> 2^5 * 0.1 = 3.2, split evenly
+        window = qpe_energy_window(make_config(energy_error=0.1), -1.4, 1.4, margin=0.05)
+        assert window == pytest.approx((-1.6, 1.6))
+
+    def test_margin_without_energy_error(self):
+        window = qpe_energy_window(make_config(), -1.5, 1.2, margin=0.07)
+        assert window == pytest.approx((-1.57, 1.27))
+
+    def test_margin_can_add_a_phase_bit(self):
+        # Width 3.2 fits exactly in 2^5 * 0.1; a margin of 0.03 per side pushes it to 2^6 * 0.1
+        window = qpe_energy_window(make_config(energy_error=0.1), -1.6, 1.6, margin=0.03)
+        assert window[1] - window[0] == pytest.approx(6.4)
+
+    def test_negative_margin_rejected(self):
+        with pytest.raises(ValueError, match="margin"):
+            qpe_energy_window(make_config(energy_error=0.1), -1.0, 1.0, margin=-0.1)
+
+    @pytest.mark.parametrize("unitary_error, algorithm_error, expected", [
+        (0.05, 0.1, 0.15), (None, 0.1, 0.1), (0.05, None, 0.05), (None, None, 0.0)])
+    def test_margin_is_sum_of_errors(self, unitary_error, algorithm_error, expected):
+        config_unitary = UnitaryConfiguration()
+        config_unitary.energy_error = unitary_error
+        config = make_config(energy_error=algorithm_error)
+        assert qpe_energy_margin(config_unitary, config) == pytest.approx(expected)
+
+    def test_window_with_margin_gives_P0_phase_bits_without_extra_qubit(self):
+        """Time t = 2 pi / (hi - lo) with no extra scaling: the bin is exactly energy_error."""
+        dE = 0.1
+        config = make_config(energy_error=dE, probability_of_failure=0.1)
+        lo, hi = qpe_energy_window(config, -1.3, 1.5, margin=0.07)
+        t = 2 * math.pi / (hi - lo)
+        u = Trotterization.from_method(
+            hamiltonian_terms=pauli_terms([("XZ", 0.5), ("ZY", 0.3)]), method="second order",
+            time=t, num_steps=1)
+        P0 = round(math.log2((hi - lo) / dE))
+        assert phase_qubits(build_algorithm(config, u)) == P0 + math.ceil(math.log2(2 + 1 / 0.2))
+
+
 @pytest.mark.parametrize("method", ["QPE: QHAT flexible", "QPE: qualtran textbook"])
 @pytest.mark.parametrize("W, dE", [
     (3.0, 0.1), (4.0, 0.5), (2.0, 0.25),
     (1.0, 0.165),  # round-off: phase error comes out as 0.12499999999999999, just below 2^-3
 ])
 def test_driver_evolution_time_gives_P0_precision_bits(method, W, dE):
-    """With t = 2 pi / (2^P0 dE) (the driver's formula with phase_scale_factor = 1), the phase
+    """With t = 2 pi / (2^P0 dE) (the driver's formula), the phase
     error is 2^-P0, so the register is P0 plus the textbook confidence bits."""
     p_fail = 0.1
     config = make_config(method=method, energy_error=dE, probability_of_failure=p_fail)

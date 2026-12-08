@@ -11,7 +11,8 @@ import math
 from qhat.common.hermiticity import require_real_scalar
 from qhat.common.logging_utils import configure_logging
 from qhat.analysis.algorithm import (
-    build_algorithm, check_unitary_supports_algorithm, qpe_energy_window)
+    build_algorithm, check_unitary_supports_algorithm, qpe_energy_margin,
+    qpe_energy_window)
 from qhat.analysis.analysis import analyze_algorithm
 from qhat.analysis.configuration import load_configuration
 from qhat.analysis.hamiltonian import get_physical_hamiltonian
@@ -59,20 +60,19 @@ def run():
         Elo1, Ehi1 = physical_hamiltonian.compute_initial_energy_bounds(state.config_hamiltonian)
 
         # The QPE energy window [Elo, Ehi) is the range of energies that one full turn of the phase
-        # register covers.  It is rounded out from [Elo1, Ehi1] to a whole number of phase qubits
-        # (see qpe_energy_window) and keeps the same midpoint.  The Hamiltonian is the physical
-        # operator, and the circuit applies its physical identity coefficient.  Phases are only
-        # defined modulo 2 pi, so the analysis unwraps each one relative to the window midpoint
-        # E_c, which maps it to [E_c - pi/t, E_c + pi/t).  Choosing t = 2 pi / (s (Ehi - Elo))
-        # with phase scale factor s >= 1 makes that interval contain [Elo, Ehi): at s = 1 it
-        # equals the window, and for s > 1 it has room to spare.  Either way every energy in the
-        # window unwraps to itself.
-        Elo, Ehi = qpe_energy_window(state.config_algorithm, Elo1, Ehi1)
-        phase_scale = getattr(state.config_unitary, 'phase_scale_factor', 1.0)
-        tevol_hbar = 2 * math.pi / (phase_scale * (Ehi - Elo))
+        # register covers.  It is [Elo1, Ehi1] widened by the error margin (so Trotter-shifted
+        # eigenvalues and QPE estimates stay inside) and rounded out to a whole number of phase
+        # qubits (see qpe_energy_window), keeping the same midpoint.  The Hamiltonian is the
+        # physical operator, and the circuit applies its physical identity coefficient.  Phases are
+        # only defined modulo 2 pi, so the analysis unwraps each one relative to the window
+        # midpoint E_c, which maps it to [E_c - pi/t, E_c + pi/t).  With t = 2 pi / (Ehi - Elo)
+        # that interval is the window, so every energy in the window unwraps to itself.
+        margin = qpe_energy_margin(state.config_unitary, state.config_algorithm)
+        Elo, Ehi = qpe_energy_window(state.config_algorithm, Elo1, Ehi1, margin)
+        tevol_hbar = 2 * math.pi / (Ehi - Elo)
         energy_window = (Elo, Ehi)
         logger.verbose(f"-- QPE energy window = [{Elo}, {Ehi}), midpoint = {(Elo + Ehi) / 2}")
-        logger.verbose(f"-- phase scale factor = {phase_scale}")
+        logger.verbose(f"-- energy window margin = {margin} on each side")
         logger.verbose(f"-- recommended evolution time = {tevol_hbar} * hbar")
 
         # check for user-defined timestep
@@ -84,7 +84,7 @@ def run():
         if tevol_hbar <= 0:
             raise ValueError(f"Evolution time t/hbar must be positive, got {tevol_hbar}.")
         logger.verbose(f"-- evolution time used = {tevol_hbar} * hbar")
-        if tevol_hbar * (Ehi - Elo) > 2 * math.pi:
+        if tevol_hbar * (Ehi - Elo) > 2 * math.pi * (1 + 1e-12):
             logger.warning(
                 f"Evolution time t/hbar = {tevol_hbar} maps the energy window [{Elo}, {Ehi}) onto "
                 f"more than one phase turn: energies more than pi/t = {math.pi / tevol_hbar} from "
