@@ -19,6 +19,8 @@ from qualtran.resource_counting._qubit_counts import _cbloq_max_width
 
 from qhat.common.flexible_qpe import FlexibleQPE
 from .term_helpers import pauli_terms
+from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.single_pauli_term import SinglePauliTerm
 from qhat.common.trotter_flattened import Trotterization
 from .test_multi_control import block_matrix
 
@@ -34,12 +36,14 @@ def trotter(method="fourth order", num_steps=4, terms=TERMS, **kwargs):
 
 
 def reference(tr, sign=1):
-    """exp(-i sign c dt T / hbar) for each term T of the expanded sequence, built here."""
+    """exp(-i sign c dt T / hbar) for each term T of the expanded sequence, times the identity
+    factor over the full time, built here."""
     dt = tr.time / tr.num_steps
     out = np.eye(2**tr.num_qubits, dtype=complex)
     for i, c in tr.expanded_sequence:
         term = tr.hamiltonian_terms[i]
         out = expm(-1j * sign * c * dt / tr.hbar * term.to_dense_matrix()) @ out
+    out = np.exp(-1j * sign * tr.time / tr.hbar * tr.identity_coefficient) * out
     return out.conj().T if tr.is_adjoint else out
 
 
@@ -122,18 +126,19 @@ class TestSignControlled:
 
     def test_terms_and_counts(self):
         """Each term gets a Z on the new first qubit and the opposite sign: 1 rotation and 2
-        more CNOTs than the term; an all-identity term becomes 1 rotation on the control."""
+        more CNOTs than the term; the identity phase becomes 1 rotation on the control, once."""
         v = trotter(num_steps=3)
         s = v.sign_controlled()
         assert [(term.pauli_string.to_dense(), term.coefficient)
-                for term in s.hamiltonian_terms] == [('Z' + p, -h) for p, h in TERMS]
+                for term in s.hamiltonian_terms] == [('Z' + p, -h) for p, h in TERMS[:3]]
+        assert s.identity_coefficient == v.identity_coefficient == 0.6
+        assert s._identity_term == SinglePauliTerm("ZIII", -0.6)
         assert s.num_qubits == v.num_qubits + 1
         occurrences = len(v.expanded_sequence)
-        rotating = sum(1 for i, _ in v.expanded_sequence if set(TERMS[i][0]) != {'I'})
         tc, tc_v = t_complexity(s), t_complexity(v)
         assert tc.t == 0
-        assert tc.rotations == occurrences
-        assert tc.clifford == tc_v.clifford + 2 * rotating
+        assert tc.rotations == occurrences + 1
+        assert tc.clifford == tc_v.clifford + 2 * occurrences
         assert tc == t_complexity(s.decompose_bloq())
         assert get_cost_value(s, QubitCount()) == v.num_qubits + 1
 
@@ -145,6 +150,10 @@ class TestSignControlled:
     def test_controlled_raises(self):
         with pytest.raises(ValueError, match="uncontrolled"):
             trotter().controlled().sign_controlled()
+
+    def test_twice_raises(self):
+        with pytest.raises(ValueError, match="already sign-controlled"):
+            trotter().sign_controlled().sign_controlled()
 
 
 # -------------------------------------------------------------------------------------------------

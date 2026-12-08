@@ -22,7 +22,7 @@ def analyze_algorithm(
         approximate_time_evolution=None,
         exact_hamiltonian=None,
         timestep=None,
-        energy_shift=0.0,
+        energy_window=None,
         config_general=None) -> dict:
     """
     Analyze a quantum algorithm.
@@ -34,7 +34,9 @@ def analyze_algorithm(
         exact_hamiltonian: Hamiltonian object (required for exact matrix/simulation)
         timestep: Time evolution parameter (required for approximate eigendecomposition)
                  If not provided, approximate eigendecomposition will fail.
-        energy_shift: Energy shift applied to Hamiltonian (for correcting eigenvalue comparisons)
+        energy_window: QPE energy window (lo, hi); phases are unwrapped to energies around its
+                 midpoint.  Needed only to convert a time-evolution operator's eigenvalues to
+                 energies; may be None for encodings without a window.
         config_general: General configuration (for output directory handling)
 
     Returns:
@@ -111,20 +113,22 @@ def analyze_algorithm(
         algorithm_mat = compute_unitary_matrix(algorithm)
         logger.verbose("Created full algorithm matrix")
 
+    # Midpoint of the energy window, used to unwrap phases when converting U to H
+    energy_center = None if energy_window is None else (energy_window[0] + energy_window[1]) / 2
+
     # Construct the "exact" (from the true Hamiltonian) OperatorRepresentation if necessary
     exact_op = None
     if exact_op_needed:
-        logger.info("Constructing the exact energy-shifted Hamiltonian matrix")
+        logger.info("Constructing the exact Hamiltonian matrix")
         exact_matrix = exact_hamiltonian.to_dense_matrix()
         logger.verbose("Created exact matrix")
-        logger.info(f"Constructing the exact operator(t = {timestep}, ΔE = {energy_shift})")
+        logger.info(f"Constructing the exact operator (t = {timestep}, E_c = {energy_center})")
         exact_op = OperatorRepresentation(
             data=exact_matrix,
             operator_type='hamiltonian',
-            energy_shifted=True,
             representation='dense_matrix',
             tevol_hbar=timestep,
-            energy_shift=energy_shift
+            energy_center=energy_center
         )
         logger.verbose("Created exact operator representation")
 
@@ -132,17 +136,17 @@ def analyze_algorithm(
     # necessary
     approx_op = None
     if approximate_op_needed:
-        logger.info("Constructing the approximate energy-shifted time-evolution matrix")
+        logger.info("Constructing the approximate time-evolution matrix")
         approx_matrix = compute_unitary_matrix(approximate_time_evolution)
         logger.verbose("Created approximate matrix")
-        logger.info("Constructing the approximate operator (t = {timestep}, ΔE = {energy_shift})")
+        logger.info(
+            f"Constructing the approximate operator (t = {timestep}, E_c = {energy_center})")
         approx_op = OperatorRepresentation(
             data=approx_matrix,
             operator_type='time_evolution',
-            energy_shifted=True,
             representation='dense_matrix',
             tevol_hbar=timestep,
-            energy_shift=energy_shift
+            energy_center=energy_center
         )
         logger.verbose("Created approximate operator representation")
 
@@ -171,7 +175,6 @@ def analyze_algorithm(
             exact_op=exact_op,
             approx_op=approx_op,
             timestep=timestep,
-            energy_shift=energy_shift,
             config_general=config_general
         )
         logger.verbose("Error analysis complete.")

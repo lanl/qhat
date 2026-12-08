@@ -3,7 +3,7 @@ Tests for the OperatorRepresentation class.
 
 These tests verify:
 1. Basic conversions between operator types (H ↔ U)
-2. Energy shift application and removal
+2. Physical operator outputs
 3. Conversions between representations (dense matrix ↔ eigendecomposition)
 4. Caching behavior
 5. Round-trip conversions
@@ -25,13 +25,12 @@ class TestBasicCreation:
         op = OperatorRepresentation(
             data=H,
             operator_type='hamiltonian',
-            energy_shifted=False,
             representation='dense_matrix',
             tevol_hbar=1.0
         )
         assert op is not None
         assert op.tevol_hbar == 1.0
-        assert op.energy_shift == 0.0
+        assert op.energy_center is None
 
     def test_create_from_eigendecomposition(self):
         """Test creating from eigendecomposition."""
@@ -42,7 +41,6 @@ class TestBasicCreation:
         op = OperatorRepresentation(
             data=eigendata,
             operator_type='hamiltonian',
-            energy_shifted=False,
             representation='eigendecomposition',
             tevol_hbar=1.0
         )
@@ -83,7 +81,6 @@ class TestHamiltonianToTimeEvolution:
         op = OperatorRepresentation(
             data=H,
             operator_type='hamiltonian',
-            energy_shifted=False,
             representation='dense_matrix',
             tevol_hbar=timestep
         )
@@ -143,9 +140,9 @@ class TestTimeEvolutionToHamiltonian:
         op = OperatorRepresentation(
             data=U,
             operator_type='time_evolution',
-            energy_shifted=False,
             representation='dense_matrix',
-            tevol_hbar=timestep
+            tevol_hbar=timestep,
+            energy_center=1.5
         )
 
         # Convert back to H
@@ -165,7 +162,8 @@ class TestTimeEvolutionToHamiltonian:
             data=U,
             operator_type='time_evolution',
             representation='dense_matrix',
-            tevol_hbar=timestep
+            tevol_hbar=timestep,
+            energy_center=1.5
         )
 
         H_recovered = op.get(operator_type='hamiltonian', representation='dense_matrix')
@@ -173,92 +171,6 @@ class TestTimeEvolutionToHamiltonian:
         # Check Hermiticity: H = H†
         hermiticity_error = np.linalg.norm(H_recovered - H_recovered.conj().T, 'fro')
         assert hermiticity_error < 1e-12
-
-
-class TestEnergyShift:
-    """Test energy shift application and removal."""
-
-    def test_apply_shift_to_hamiltonian(self):
-        """Test applying energy shift to Hamiltonian eigenvalues."""
-        H = np.diag([1.0, 2.0])
-        energy_shift = 0.5
-        timestep = 1.0
-
-        op = OperatorRepresentation(
-            data=H,
-            operator_type='hamiltonian',
-            energy_shifted=False,
-            representation='dense_matrix',
-            tevol_hbar=timestep,
-            energy_shift=energy_shift
-        )
-
-        # Get shifted Hamiltonian
-        H_shifted = op.get(
-            operator_type='hamiltonian',
-            energy_shifted=True,
-            representation='dense_matrix'
-        )
-
-        # Expected: H_shifted = H + E*I (NEW CONVENTION, matches driver.py)
-        expected = np.diag([1.0 + 0.5, 2.0 + 0.5])
-        np.testing.assert_allclose(H_shifted, expected, rtol=1e-14)
-
-    def test_remove_shift_from_hamiltonian(self):
-        """Test removing energy shift from Hamiltonian eigenvalues."""
-        H_shifted = np.diag([1.5, 2.5])  # This is H + 0.5*I where H = diag([1, 2]) (NEW CONVENTION)
-        energy_shift = 0.5
-        timestep = 1.0
-
-        op = OperatorRepresentation(
-            data=H_shifted,
-            operator_type='hamiltonian',
-            energy_shifted=True,
-            representation='dense_matrix',
-            tevol_hbar=timestep,
-            energy_shift=energy_shift
-        )
-
-        # Get unshifted Hamiltonian
-        H_unshifted = op.get(
-            operator_type='hamiltonian',
-            energy_shifted=False,
-            representation='dense_matrix'
-        )
-
-        # Expected: H = H_shifted - E*I (NEW CONVENTION)
-        expected = np.diag([1.0, 2.0])
-        np.testing.assert_allclose(H_unshifted, expected, rtol=1e-14)
-
-    def test_apply_shift_to_time_evolution(self):
-        """Test applying energy shift to time-evolution operator."""
-        # U_unshifted from H = diag([1, 2])
-        H = np.diag([1.0, 2.0])
-        timestep = 0.5
-        energy_shift = 0.3
-        U_unshifted = scipy.linalg.expm(-1j * H * timestep)
-
-        op = OperatorRepresentation(
-            data=U_unshifted,
-            operator_type='time_evolution',
-            energy_shifted=False,
-            representation='dense_matrix',
-            tevol_hbar=timestep,
-            energy_shift=energy_shift
-        )
-
-        # Get shifted time-evolution
-        U_shifted = op.get(
-            operator_type='time_evolution',
-            energy_shifted=True,
-            representation='dense_matrix'
-        )
-
-        # Expected: U_shifted = exp(-i*E*t)*U_unshifted (NEW CONVENTION, matches driver.py)
-        # H_shifted = H + E*I, so U_shifted = exp(-i*(H+E*I)*t) = exp(-i*E*t)*exp(-i*H*t)
-        phase_factor = np.exp(-1j * energy_shift * timestep)
-        expected = phase_factor * U_unshifted
-        np.testing.assert_allclose(U_shifted, expected, rtol=1e-14)
 
 
 class TestRepresentationConversion:
@@ -331,37 +243,6 @@ class TestRepresentationConversion:
 class TestComplexConversions:
     """Test complex multi-step conversions."""
 
-    def test_hamiltonian_unshifted_to_time_evolution_shifted(self):
-        """Test H (unshifted) → U (shifted) conversion."""
-        H = np.diag([1.0, 2.0])
-        timestep = 0.5
-        energy_shift = 0.3
-
-        op = OperatorRepresentation(
-            data=H,
-            operator_type='hamiltonian',
-            energy_shifted=False,
-            representation='dense_matrix',
-            tevol_hbar=timestep,
-            energy_shift=energy_shift
-        )
-
-        # Get shifted time-evolution operator
-        U_shifted = op.get(
-            operator_type='time_evolution',
-            energy_shifted=True,
-            representation='dense_matrix'
-        )
-
-        # Compute expected manually (NEW CONVENTION):
-        # 1. H → U: U = exp(-i*H*t)
-        # 2. Apply shift: U_shifted = exp(-i*E*t)*U (H_shifted = H + E*I)
-        U = scipy.linalg.expm(-1j * H * timestep)
-        phase_factor = np.exp(-1j * energy_shift * timestep)  # FIXED: was +1j
-        expected = phase_factor * U
-
-        np.testing.assert_allclose(U_shifted, expected, rtol=1e-14)
-
     def test_round_trip_hamiltonian_to_unitary_and_back(self):
         """Test H → U → H gives back original."""
         H_original = np.array([[1.0, 0.5], [0.5, 2.0]])
@@ -382,48 +263,14 @@ class TestComplexConversions:
             data=U,
             operator_type='time_evolution',
             representation='dense_matrix',
-            tevol_hbar=timestep
+            tevol_hbar=timestep,
+            energy_center=1.5
         )
 
         H_recovered = op_U.get(operator_type='hamiltonian', representation='dense_matrix')
 
         # Should match original (up to numerical precision)
         np.testing.assert_allclose(H_recovered, H_original, rtol=1e-10)
-
-    def test_all_four_forms_consistency(self):
-        """Test that all 4 forms (H/U × shifted/unshifted) are consistent."""
-        H = np.diag([1.0, 2.0])
-        timestep = 0.5
-        energy_shift = 0.3
-
-        op = OperatorRepresentation(
-            data=H,
-            operator_type='hamiltonian',
-            energy_shifted=False,
-            representation='dense_matrix',
-            tevol_hbar=timestep,
-            energy_shift=energy_shift
-        )
-
-        # Get all four forms
-        H_unshifted = op.get(operator_type='hamiltonian', energy_shifted=False)
-        H_shifted = op.get(operator_type='hamiltonian', energy_shifted=True)
-        U_unshifted = op.get(operator_type='time_evolution', energy_shifted=False)
-        U_shifted = op.get(operator_type='time_evolution', energy_shifted=True)
-
-        # Check relationships (NEW CONVENTION):
-        # 1. H_shifted = H_unshifted + E*I (FIXED: was -)
-        expected_H_shifted = H_unshifted + energy_shift * np.eye(2)
-        np.testing.assert_allclose(H_shifted, expected_H_shifted, rtol=1e-14)
-
-        # 2. U_unshifted = exp(-i*H_unshifted*t)
-        expected_U_unshifted = scipy.linalg.expm(-1j * H_unshifted * timestep)
-        np.testing.assert_allclose(U_unshifted, expected_U_unshifted, rtol=1e-14)
-
-        # 3. U_shifted = exp(-i*E*t)*U_unshifted (FIXED: was +i)
-        phase_factor = np.exp(-1j * energy_shift * timestep)
-        expected_U_shifted = phase_factor * U_unshifted
-        np.testing.assert_allclose(U_shifted, expected_U_shifted, rtol=1e-14)
 
 
 class TestCaching:
@@ -448,30 +295,35 @@ class TestCaching:
         assert U1 is U2
 
     def test_different_forms_cached_independently(self):
-        """Test that different forms are cached independently."""
-        H = np.diag([1.0, 2.0])
-        timestep = 1.0
-        energy_shift = 0.5
-
+        """Each (operator_type, representation) form has its own cache entry."""
+        H = np.array([[1.0, 0.5], [0.5, 2.0]])
         op = OperatorRepresentation(
             data=H,
             operator_type='hamiltonian',
             representation='dense_matrix',
-            tevol_hbar=timestep,
-            energy_shift=energy_shift
+            tevol_hbar=0.7,
+            energy_center=1.5
         )
 
-        # Get multiple different forms
-        H_unshifted = op.get(operator_type='hamiltonian', energy_shifted=False)
-        H_shifted = op.get(operator_type='hamiltonian', energy_shifted=True)
-        U_unshifted = op.get(operator_type='time_evolution', energy_shifted=False)
-        U_shifted = op.get(operator_type='time_evolution', energy_shifted=True)
+        forms = [
+            ('hamiltonian', 'dense_matrix'),
+            ('hamiltonian', 'eigendecomposition'),
+            ('time_evolution', 'dense_matrix'),
+            ('time_evolution', 'eigendecomposition'),
+        ]
+        first = {f: op.get(operator_type=f[0], representation=f[1]) for f in forms}
 
-        # Get them again - should be same objects
-        assert op.get(operator_type='hamiltonian', energy_shifted=False) is H_unshifted
-        assert op.get(operator_type='hamiltonian', energy_shifted=True) is H_shifted
-        assert op.get(operator_type='time_evolution', energy_shifted=False) is U_unshifted
-        assert op.get(operator_type='time_evolution', energy_shifted=True) is U_shifted
+        # Repeated gets return the cached object
+        for f in forms:
+            assert op.get(operator_type=f[0], representation=f[1]) is first[f]
+
+        # The forms are distinct objects, and the cached U matches exp(-i H t)
+        assert len({id(v) for v in first.values()}) == len(forms)
+        np.testing.assert_allclose(
+            first[('time_evolution', 'dense_matrix')],
+            scipy.linalg.expm(-1j * H * 0.7),
+            atol=1e-12
+        )
 
 
 class TestEdgeCases:
@@ -512,25 +364,6 @@ class TestEdgeCases:
         # U = exp(-i*0*t) = I
         expected = np.eye(2)
         np.testing.assert_allclose(U, expected, rtol=1e-14)
-
-    def test_large_energy_shift(self):
-        """Test with large energy shift values."""
-        H = np.diag([1.0, 2.0])
-        timestep = 0.5
-        energy_shift = 100.0  # Large shift
-
-        op = OperatorRepresentation(
-            data=H,
-            operator_type='hamiltonian',
-            representation='dense_matrix',
-            tevol_hbar=timestep,
-            energy_shift=energy_shift
-        )
-
-        # Should still work correctly (NEW CONVENTION)
-        H_shifted = op.get(operator_type='hamiltonian', energy_shifted=True)
-        expected = np.diag([1.0 + 100.0, 2.0 + 100.0])  # FIXED: was - (sign error)
-        np.testing.assert_allclose(H_shifted, expected, rtol=1e-14)
 
     def test_very_small_timestep(self):
         """Test with very small timestep."""

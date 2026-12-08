@@ -169,7 +169,6 @@ def save_requested_operator_outputs(operator_output_requests, op, name, config_g
 
     # Process operator output requests
     for request in operator_output_requests:
-        energy_shifted = request['energy_shifted']
         representation = request['representation']
 
         # Get output path with directory handling
@@ -177,17 +176,15 @@ def save_requested_operator_outputs(operator_output_requests, op, name, config_g
         if config_general:
             filename = config_general.get_output_path(filename)
 
-        shift_str = 'shifted' if energy_shifted else 'unshifted'
         logger.info(
             f"Saving {request['source']} {request['operator_type']} "
-            f"({shift_str}) as {representation} to {filename}"
+            f"as {representation} to {filename}"
         )
 
         if representation == 'matrix':
             # Get and save matrix representation
             matrix = op.get(
                 operator_type=request['operator_type'],
-                energy_shifted=energy_shifted,
                 representation='dense_matrix'
             )
 
@@ -197,7 +194,6 @@ def save_requested_operator_outputs(operator_output_requests, op, name, config_g
                 'filename': filename,
                 'source': request['source'],
                 'operator_type': request['operator_type'],
-                'energy_shifted': energy_shifted,
                 'shape': matrix.shape
             })
 
@@ -205,7 +201,6 @@ def save_requested_operator_outputs(operator_output_requests, op, name, config_g
             # Get and save eigendecomposition representation
             eigendata = op.get(
                 operator_type=request['operator_type'],
-                energy_shifted=energy_shifted,
                 representation='eigendecomposition'
             )
 
@@ -218,7 +213,7 @@ def save_requested_operator_outputs(operator_output_requests, op, name, config_g
                 filename,
                 eigenenergies=eigenvalues_sorted,
                 eigenvectors=eigenvectors_sorted,
-                matrix_type=f"{request['source']}_{request['operator_type']}_{shift_str}",
+                matrix_type=f"{request['source']}_{request['operator_type']}",
                 timestep=op.tevol_hbar
             )
 
@@ -226,7 +221,6 @@ def save_requested_operator_outputs(operator_output_requests, op, name, config_g
                 'filename': filename,
                 'source': request['source'],
                 'operator_type': request['operator_type'],
-                'energy_shifted': energy_shifted,
                 'num_eigenvalues': len(eigenvalues_sorted),
                 'eigenvalue_range': [float(eigenvalues_sorted[0].real), float(eigenvalues_sorted[-1].real)]
             })

@@ -28,6 +28,7 @@ from qualtran.cirq_interop.t_complexity_protocol import TComplexity, t_complexit
 from qhat.common import controls
 from qhat.common.hermiticity import require_real_scalar
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.identity_term import IdentityTerm
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
@@ -258,16 +259,22 @@ class Trotterization(Bloq):
     """Time evolution using Trotterization with ramped coefficients.
 
     Implements the approximate time evolution operator U ≈ exp(-i H t / ℏ) for a Hamiltonian H =
-    sum_i (T_i) where T_i are Hermitian terms that may or may not commute.  Terms must be Hermitian
-    or the time-evolution operators will not be unitary and the Trotterization will not be
-    implementable on a quantum computer.
+    c I + sum_i (T_i) where T_i are Hermitian terms that may or may not commute.  Terms must be
+    Hermitian or the time-evolution operators will not be unitary and the Trotterization will not
+    be implementable on a quantum computer.
+
+    The identity commutes with everything, so U = exp(-i c t / ℏ) * Trotter(sum_i T_i) exactly:
+    c is kept out of the Trotter sequence, in `identity_coefficient`, and c I is applied once for
+    the full time.  Under control that is a single controlled phase.
 
     The Trotterization uses ramped coefficients (e.g., second-order, fourth-order methods)
     to achieve higher accuracy. All steps and ramps are expanded into a single flat
     sequence of operations. By default, adjacent identical terms are combined for efficiency.
 
     Attributes:
-        hamiltonian_terms: Sequence of BaseTerm instances.
+        hamiltonian_terms: Sequence of BaseTerm instances.  The coefficient of any `IdentityTerm`
+            given here is added to `identity_coefficient`, so after construction this holds only
+            the other terms.
         coefficients: Sequence of coefficients for the ramped method.
             Example: (0.5, 0.5) for second-order, (s2, s2, k, s2, s2) for fourth-order
         time: Total evolution time.
@@ -292,6 +299,16 @@ class Trotterization(Bloq):
             2 rotations) or "ancilla" (1 rotation + 4 T through an AND ancilla); see
             `common/controls.py`. With "ancilla" the terms leave out their phases on the control,
             and the Trotterization applies their sum once, at the end. Ignored without controls.
+        identity_coefficient: The c of H = c I + sum_i T_i, applied once as exp(-i c time / hbar)
+            so it stays out of the Trotter sequence; 0 (default) means no identity and no phase.
+            Example: -1.2 for H = -1.2 III + ....
+            TODO: A future term type with a nonzero spectral midpoint (a non-centered term) keeps
+            its identity component inside the term, which is correct but costs a control phase
+            per occurrence; that component could be hoisted into this coefficient.
+        is_sign_controlled: True only for the result of `sign_controlled()` (private field
+            `_is_sign_controlled`).  The terms then act on n + 1 qubits, `q[0]` being the control,
+            and c is applied as -c Z (x) I, which commutes with every sign-controlled term.
+            Example: c = 0.6 on 3 qubits is applied as SinglePauliTerm("ZIII", -0.6).
 
     Example:
         >>> # Second-order Trotterization using named method
@@ -331,18 +348,44 @@ class Trotterization(Bloq):
     ctrl_values: Tuple[int, ...] = ()
     multi_control_method: str = controls.DEFAULT_MULTI_CONTROL_METHOD
     controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD
+    identity_coefficient: float = 0.0
+    _is_sign_controlled: bool = False
 
     def __attrs_post_init__(self):
-        """Validate inputs."""
+        """Add the identity terms' coefficients to `identity_coefficient`, then validate inputs."""
         if len(self.hamiltonian_terms) == 0:
             raise ValueError("Must provide at least one term.")
+
+        # Pull out the identity terms.  `attrs.evolve` passes the result back in, where there is
+        # nothing left to pull out, so this is idempotent.
+        all_terms = self.hamiltonian_terms
+        identity_coefficient = require_real_scalar(
+            "Trotterization identity_coefficient", self.identity_coefficient)
+        other_terms = []
+        for term in self.hamiltonian_terms:
+            if isinstance(term, IdentityTerm):
+                if self._is_sign_controlled:
+                    raise ValueError(
+                        f"hamiltonian_terms contains {term!r}, but this Trotterization is "
+                        "sign-controlled (is_sign_controlled=True), so its terms must already be "
+                        "in sign-controlled form, acting on one more qubit than the Hamiltonian.  "
+                        "The identity cannot be among them.  Build the Trotterization from the "
+                        "original Hamiltonian terms (identity included) and call "
+                        "sign_controlled() on it instead.")
+                identity_coefficient += term.coefficient
+            else:
+                other_terms.append(term)
+        if not other_terms:
+            raise ValueError("Must provide at least one term that is not the identity.")
+        object.__setattr__(self, "hamiltonian_terms", tuple(other_terms))
+        object.__setattr__(self, "identity_coefficient", identity_coefficient)
         if self.num_steps <= 0:
             raise ValueError(f"num_steps must be positive, got {self.num_steps}")
         if len(self.coefficients) == 0:
             raise ValueError("Must provide at least one coefficient.")
 
-        # Check all terms apply to the same number of qubits
-        lengths = {term.num_qubits() for term in self.hamiltonian_terms}
+        # Check all terms, the identity terms included, apply to the same number of qubits
+        lengths = {term.num_qubits() for term in all_terms}
         if len(lengths) > 1:
             raise ValueError(
                 f"All terms must use the same number of qubits. Got qubit counts: {lengths}"
@@ -450,7 +493,19 @@ class Trotterization(Bloq):
             f"-- repeat core ({trm_str(self._repeat_core)} x {rpt_str(self.num_steps)})",
             f"-- repeat bridge ({trm_str(self._repeat_bridge)} x {rpt_str(self.num_steps-1)})",
             f"-- epilogue ({trm_str(self._epilogue)})",
+            f"-- identity term: {self._identity_term!r}",
             ]))
+
+    @cached_property
+    def _identity_term(self) -> Optional[BaseTerm]:
+        """The term applied for `identity_coefficient` c: None for c = 0, else c I on the system
+        qubits, or -c Z (x) I when sign-controlled.  Example: c = 0.6 on 3 qubits gives
+        IdentityTerm(3, 0.6), or SinglePauliTerm("ZIII", -0.6) when sign-controlled."""
+        if self.identity_coefficient == 0:
+            return None
+        if self._is_sign_controlled:
+            return IdentityTerm(self.num_qubits - 1, self.identity_coefficient).sign_controlled()
+        return IdentityTerm(self.num_qubits, self.identity_coefficient)
 
 
     @classmethod
@@ -541,6 +596,7 @@ class Trotterization(Bloq):
         same controls. With 2 or more controls and the "ancilla" method, the controls are first
         ANDed into one ancilla, which controls a singly-controlled Trotterization. With the
         "ancilla" rotation method, the terms' phases on the control are applied last, as one.
+        The identity phase comes once, after the sequence (it commutes, so the place is free).
         """
         if controls.uses_and_ancilla(self.ctrl_values, self.multi_control_method):
             return controls.add_with_and_ancilla(bb, self, **soqs)
@@ -549,6 +605,8 @@ class Trotterization(Bloq):
         sequence = reversed(self.expanded_sequence) if self.is_adjoint else self.expanded_sequence
         for term_idx, coeff in sequence:
             soqs = bb.add_d(self._term_evolution(term_idx, coeff), **soqs)
+        if self._identity_term is not None:
+            soqs = bb.add_d(self._identity_evolution(), **soqs)
         if self._merges_control_phases:
             ctrl, _ = controls.add_controlled_phase(
                 bb, self._control_phase, soqs['ctrl'], self.ctrl_values)
@@ -565,10 +623,13 @@ class Trotterization(Bloq):
     @cached_property
     def _control_phase(self) -> float:
         """The sum of the terms' `control_phase`s over the whole circuit, from `_occurrences`, so
-        it doesn't expand the sequence. Example: 3 steps of a term that leaves phi each time
-        give 3 phi."""
-        return sum(n * self._term_evolution(term_idx, coeff).control_phase
-                   for (term_idx, coeff), n in self._occurrences().items())
+        it doesn't expand the sequence, plus the identity phase once. Example: 3 steps of a
+        term that leaves phi each time give 3 phi."""
+        phase = sum(n * self._term_evolution(term_idx, coeff).control_phase
+                    for (term_idx, coeff), n in self._occurrences().items())
+        if self._identity_term is not None:
+            phase += self._identity_evolution().control_phase
+        return phase
 
     def _term_evolution(self, term_idx: int, coeff: float, forward_only: bool = False):
         """The bloq the decomposition applies for one (term_index, coefficient) pair.
@@ -585,6 +646,23 @@ class Trotterization(Bloq):
             return term.generate_evolution_operator(effective_dt, self.hbar)
         return term.generate_evolution_operator(
             effective_dt, self.hbar,
+            is_adjoint=self.is_adjoint,
+            ctrl_values=self.ctrl_values,
+            multi_control_method=self.multi_control_method,
+            controlled_rotation_method=self.controlled_rotation_method,
+            omit_control_phase=self._merges_control_phases,
+        )
+
+    def _identity_evolution(self, forward_only: bool = False):
+        """The bloq for the identity phase, exp(-i c time / hbar) over the full time, with the
+        adjoint flag and controls of this Trotterization (like `_term_evolution`); with
+        `forward_only`, the plain uncontrolled forward evolution. Needs a nonzero
+        `identity_coefficient`. Applies `_identity_term` (-c Z (x) I when sign-controlled)."""
+        factor = self._identity_term
+        if forward_only:
+            return factor.generate_evolution_operator(self.time, self.hbar)
+        return factor.generate_evolution_operator(
+            self.time, self.hbar,
             is_adjoint=self.is_adjoint,
             ctrl_values=self.ctrl_values,
             multi_control_method=self.multi_control_method,
@@ -618,13 +696,16 @@ class Trotterization(Bloq):
         repeat pattern. The callees are exactly the decomposition's bloqs: the same coefficients,
         time step, adjoint flag and controls. With the "ancilla" method and 2 or more controls,
         they are the AND, its uncompute, and this bloq with one control. With the "ancilla"
-        rotation method they include the summed phase on the control.
+        rotation method they include the summed phase on the control. The identity phase
+        counts once.
         """
         if controls.uses_and_ancilla(self.ctrl_values, self.multi_control_method):
             return controls.and_ancilla_call_graph(self)
         counts = Counter()
         for (term_idx, coeff), n in self._occurrences().items():
             counts[self._term_evolution(term_idx, coeff)] += n
+        if self._identity_term is not None:
+            counts[self._identity_evolution()] += 1
         if self._merges_control_phases:
             counts += controls.controlled_phase_call_graph(self._control_phase, self.ctrl_values)
         return set(counts.items())
@@ -638,7 +719,7 @@ class Trotterization(Bloq):
         Uses the terms' evolution bloqs to match the decomposition used in
         build_composite_bloq, with the same controls. The "ancilla" method adds the AND ladder
         once and counts the terms with one control. The "ancilla" rotation method adds the
-        summed phase on the control once.
+        summed phase on the control once. The identity phase counts once.
         """
         if controls.uses_and_ancilla(self.ctrl_values, self.multi_control_method):
             return controls.and_ancilla_t_complexity(self)
@@ -657,6 +738,8 @@ class Trotterization(Bloq):
             op = self._term_evolution(term_idx, 1.0)
             term_complexity = t_complexity(op)
             total_complexity += count * term_complexity
+        if self._identity_term is not None:
+            total_complexity += t_complexity(self._identity_evolution())
         if self._merges_control_phases:
             total_complexity += controls.controlled_phase_t_complexity(self.ctrl_values)
 
@@ -734,7 +817,16 @@ class Trotterization(Bloq):
         return controls.controlled_matrix(unitary, self.ctrl_values)
 
     def _forward_matrix(self) -> np.ndarray:
-        """The uncontrolled, forward matrix U, by the configured contraction method (not "qualtran")."""
+        """The uncontrolled, forward matrix U, by the configured contraction method (not
+        "qualtran"), times the identity phase."""
+        unitary = self._forward_sequence_matrix()
+        if self._identity_term is not None:
+            # The factor commutes with the sequence, so the side doesn't matter
+            unitary = self._identity_evolution(forward_only=True).tensor_contract() @ unitary
+        return unitary
+
+    def _forward_sequence_matrix(self) -> np.ndarray:
+        """The uncontrolled, forward matrix of the Trotter sequence alone (no identity phase)."""
         forced_method = self.tensor_contraction_method
         if forced_method is not None and forced_method != "auto":
             if forced_method == "incremental":
@@ -839,7 +931,7 @@ class Trotterization(Bloq):
 
     @property
     def num_terms(self) -> int:
-        """Number of terms in the Hamiltonian."""
+        """Number of terms in the Trotter sequence (the identity phase not included)."""
         return len(self.hamiltonian_terms)
 
     @property
@@ -853,17 +945,23 @@ class Trotterization(Bloq):
     def __str__(self) -> str:
         method_name = self._infer_method_name()
         dagger = "†" if self.is_adjoint else ""
+        identity = "" if self.identity_coefficient == 0 else " + identity"
+        signed = "sign-controlled, " if self._is_sign_controlled else ""
         return controls.ctrl_str(self.ctrl_values,
-                                 f"Trotterization({method_name}, {self.num_terms} terms, "
+                                 f"Trotterization({method_name}, {signed}"
+                                 f"{self.num_terms} terms{identity}, "
                                  f"{self.num_steps} steps, t={self.time}){dagger}")
 
     def __repr__(self) -> str:
         adjoint = ", is_adjoint=True" if self.is_adjoint else ""
         ctrl = controls.ctrl_repr(self.ctrl_values, self.multi_control_method,
                                   self.controlled_rotation_method)
+        identity = ("" if self.identity_coefficient == 0
+                    else f", identity_coefficient={self.identity_coefficient!r}")
+        signed = ", is_sign_controlled=True" if self._is_sign_controlled else ""
         return (f"Trotterization(hamiltonian_terms={self.hamiltonian_terms}, "
                 f"coefficients={self.coefficients}, time={self.time}, "
-                f"num_steps={self.num_steps}, hbar={self.hbar}{adjoint}{ctrl})")
+                f"num_steps={self.num_steps}, hbar={self.hbar}{adjoint}{ctrl}{identity}{signed})")
 
     def _infer_method_name(self) -> str:
         """Infer the method name from coefficients for display."""
@@ -931,10 +1029,14 @@ class Trotterization(Bloq):
 
     def square_root(self) -> Optional['Trotterization']:
         """The Trotterization V with V**2 == self (half the steps and half the time, the same
-        time step), or None if the step count is odd. Example: 6 steps over t gives 3 over t/2."""
-        if self.num_steps % 2:
-            return None
-        return attrs.evolve(self, time=self.time / 2, num_steps=self.num_steps // 2)
+        time step), or None if the step count is odd. Example: 6 steps over t gives 3 over t/2.
+        A single term (e.g. a P) is evolved exactly, so its root is half the time with the same
+        step count, whatever that count is."""
+        if self.num_steps % 2 == 0:
+            return attrs.evolve(self, time=self.time / 2, num_steps=self.num_steps // 2)
+        if self.num_terms == 1:
+            return attrs.evolve(self, time=self.time / 2)
+        return None
 
     def sign_controlled(self) -> 'Trotterization':
         """The sign-controlled evolution of this bloq V: V on control |1>, V^dagger on |0>.
@@ -942,15 +1044,19 @@ class Trotterization(Bloq):
         Each term T becomes `T.sign_controlled()` (for a Pauli term (P, h), ("Z" + P, -h)) on one
         more qubit, `q[0]` being the control, so the result is again a Trotterization (the terms
         are Hermitian, as `sign_controlled` requires, because `Trotterization` checks it): per
-        term 1 rotation, 2 more CNOTs than V, no T and no ancilla (an all-identity term becomes 1
-        rotation on the control). On control |0> it is V(-time), which is V^dagger only for a
-        symmetric sequence, so other methods raise.
+        term 1 rotation, 2 more CNOTs than V, no T and no ancilla. `identity_coefficient` c is kept
+        and applied as -c Z (x) I, 1 rotation on the control, still once. On control |0> it is
+        V(-time), which is V^dagger only for a symmetric sequence, so other methods raise, as
+        does a bloq that is already sign-controlled.
 
         It equals (I x V^dagger) times controlled-V^2, so it is *not* controlled-V and
         `.controlled()` never returns it. `FlexibleQPE` uses it with
         `controlled_power_method = "sign"`, where the extra V^dagger commutes with every power.
         Example: V = 2 steps over t/2 gives the phases of U = 4 steps over t.
         """
+        if self._is_sign_controlled:
+            raise ValueError("sign_controlled() was called on a Trotterization that is already "
+                             "sign-controlled.")
         if self.ctrl_values:
             raise ValueError("sign_controlled() needs an uncontrolled Trotterization.")
         if not self.is_symmetric:
@@ -959,7 +1065,8 @@ class Trotterization(Bloq):
                 f"order), so that U(-t) is U^dagger; got coefficients {self.coefficients}.")
         return attrs.evolve(
             self,
-            hamiltonian_terms=tuple(term.sign_controlled() for term in self.hamiltonian_terms))
+            hamiltonian_terms=tuple(term.sign_controlled() for term in self.hamiltonian_terms),
+            is_sign_controlled=True)
 
     def get_ctrl_system(
         self, ctrl_spec: Optional[CtrlSpec] = None
@@ -974,7 +1081,9 @@ class Trotterization(Bloq):
         """`QubitCount` without decomposing: the qubits, the controls, the k-1 AND ancillas of
         the "ancilla" method with k >= 2 controls, and 1 for the "ancilla" rotation method.
 
-        Nothing else in the decomposition allocates qubits, so this is the peak number in use.
+        Nothing else in the decomposition allocates qubits, so this is the peak number in use (the
+        the controlled identity phase allocates none; with "direct" it may borrow the system
+        qubits as dirty ancillas).
         """
         if isinstance(cost_key, QubitCount):
             return controls.peak_qubits(

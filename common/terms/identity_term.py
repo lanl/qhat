@@ -73,8 +73,9 @@ class IdentityTerm(BaseTerm):
         controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD,
         omit_control_phase: bool = False,
     ):
-        # TODO: Factor the identity out of the Trotterization, replacing the tracked `energy_shift`.
         # An all-identity string adds only a global (or controlled) phase, and no other gates.
+        # `Trotterization` factors the identity out of its sequence (`identity_coefficient`) and
+        # applies this once, for the full time.
         return PauliStringEvolution(
             "I" * self._num_qubits, self.coefficient, t, hbar,
             is_adjoint=is_adjoint,

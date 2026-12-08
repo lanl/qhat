@@ -70,8 +70,9 @@ def test_encode_ramped_trotter_orders_hamiltonian_with_identity(caplog):
         trotter = encode_ramped_trotter(config, H, tevol_hbar=0.7)
 
     assert "Unable to sort terms" not in caplog.text
-    assert trotter.hamiltonian_terms == (
-        SinglePauliTerm("XI", 3.0), SinglePauliTerm("ZI", 1.0), IdentityTerm(2, 0.5))
+    # Trotterization moves the identity out of the sequence, into its identity coefficient
+    assert trotter.hamiltonian_terms == (SinglePauliTerm("XI", 3.0), SinglePauliTerm("ZI", 1.0))
+    assert trotter.identity_coefficient == 0.5
 
 
 def test_lexicographical_ordering_puts_identity_first_then_sorts_strings():

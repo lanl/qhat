@@ -56,11 +56,6 @@ class MixedFermionBosonOperator:
         self._fencode = fermionic_encoder
     def set_bosonic_encoding(self, bosonic_encoder):
         self._bencode = bosonic_encoder
-    def energy_shift(self, dE):
-        self._fermionic = InteractionOperator(
-                self._fermionic.constant + dE,
-                self._fermionic.one_body_tensor,
-                self._fermionic.two_body_tensor)
     def generate_qubit_operator(self):
         # purely-fermionic component
         qo = self._fencode(self._fermionic)

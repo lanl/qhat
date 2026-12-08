@@ -408,15 +408,13 @@ class TestTrotterization:
         trotter = self.make(ctrl_values=ctrl_values)
         direct = attrs.evolve(trotter, multi_control_method="direct")
         expected = TComplexity()
+        # The identity phase, once: Rz on the last control controlled on the others, ...,
+        # then a phase
+        expected += TComplexity(clifford=2, rotations=3)
+        if k == 3:
+            expected += toffoli_rz_cost(ctrl_values[:2])
         for idx, n in Counter(i for i, _ in trotter.expanded_sequence).items():
             active = [p for p in self.PAULI_TERMS[idx][0] if p != 'I']
-            if not active:
-                # Rz on the last control controlled on the others, ..., then a phase
-                phase = TComplexity(clifford=2, rotations=3)
-                if k == 3:
-                    phase += toffoli_rz_cost(ctrl_values[:2])
-                expected += n * phase
-                continue
             basis = sum({'X': 2, 'Y': 4, 'Z': 0}[p] for p in active)
             expected += n * (TComplexity(clifford=basis + 2 * (len(active) - 1))
                              + toffoli_rz_cost(ctrl_values))
@@ -478,7 +476,7 @@ class TestTrotterization:
         bloqs = [binst.bloq for binst in trotter.decompose_bloq().bloq_instances]
         terms = [b for b in bloqs if isinstance(b, PauliStringEvolution)]
         if method == "direct":
-            assert len(terms) == trotter.num_operations
+            assert len(terms) == trotter.num_operations + 1    # + 1 for the identity phase
             assert all(t.ctrl_values == (1, 0) for t in terms)
         else:
             # The AND, one singly-controlled Trotterization, the uncompute

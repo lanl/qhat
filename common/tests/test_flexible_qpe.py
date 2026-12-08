@@ -21,6 +21,7 @@ from qualtran.resource_counting._qubit_counts import _cbloq_max_width
 from qhat.common.flexible_qpe import FlexibleQPE
 from qhat.common.qpe_window_state import precision_bits, QPEWindowStateBase, RectangularWindowState
 from .term_helpers import pauli_terms
+from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.trotter_flattened import Trotterization
 from qhat.common.trotter_original import build_ramped_trotterized_unitary
 
@@ -489,3 +490,30 @@ class TestControlledTrotterization:
         qpe.tensor_contract()
         assert time.time() - start < 10
         assert tc.rotations > 0 and qubits == 6 + 3
+
+
+class TestIdentityPhase:
+    """FlexibleQPE with a Hamiltonian with an identity part c I (in `identity_coefficient`)."""
+
+    TERMS = pauli_terms([("XZI", 0.5), ("ZIY", 0.3), ("YXX", -0.2)])
+
+    def make(self):
+        terms = (*self.TERMS, IdentityTerm(3, -1.37))
+        return Trotterization.from_method(
+            terms, "second order", 0.7, 4, hbar=0.9)
+
+    @pytest.mark.parametrize("method", ["controlled", "sign"])
+    def test_decomposition_matches_tensor(self, method):
+        qpe = FlexibleQPE(self.make(), 3, controlled_power_method=method)
+        np.testing.assert_allclose(
+            qpe.decompose_bloq().tensor_contract(), qpe.tensor_contract(), atol=1e-10)
+        assert t_complexity(qpe) == t_complexity(qpe.decompose_bloq())
+
+    def test_sign_with_a_single_term(self):
+        """H = c I + a P collapses to 1 step, but the exact root still allows "sign"."""
+        u = Trotterization.from_method(
+            (*self.TERMS[:1], IdentityTerm(3, -1.37)), "second order", 0.7, 4, hbar=0.9)
+        assert u.num_steps == 1
+        qpe = FlexibleQPE(u, 3, controlled_power_method="sign")
+        np.testing.assert_allclose(
+            qpe.decompose_bloq().tensor_contract(), qpe.tensor_contract(), atol=1e-10)
