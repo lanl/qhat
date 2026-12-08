@@ -221,10 +221,11 @@ def test_multi_string_term_raises():
         trotter_error_estimator_fast(terms, 3, mode='exact')
 
 
-def test_too_many_qubits_raises():
-    terms = [QubitOperator('X0', 1.0), QubitOperator('Y63', 0.7)]
-    with pytest.raises(ValueError):
-        trotter_error_estimator_fast(terms, 3, mode='exact')
+def test_more_than_64_qubits_supported():
+    terms = [QubitOperator('X0', 1.0), QubitOperator('Y63', 0.7),
+             QubitOperator('Z63 X70', 0.4), QubitOperator('Y70', 0.9)]
+    c1, c2 = trotter_error_estimator_fast(terms, 3, mode='exact')
+    assert c1 > 0 and c2 > 0
 
 
 def test_should_use_exact_tracking_uses_ordered_count():

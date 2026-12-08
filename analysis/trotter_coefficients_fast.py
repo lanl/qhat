@@ -10,7 +10,8 @@ inner sums too, giving sums of norms of single-Pauli commutators.  This is a
 valid but looser bound, and it is what C1, C21 and C22 below compute.
 
 Key optimizations:
-1. Binary encoding of Pauli strings (X=(1,0), Y=(1,1), Z=(0,1), I=(0,0))
+1. Binary encoding of Pauli strings (X=(1,0), Y=(1,1), Z=(0,1), I=(0,0)),
+   stored as (N, W) uint64 word arrays (W = ceil(n_qubits/64), no qubit limit)
 2. NumPy vectorization for batch operations
 3. Numba JIT compilation with parallel processing (prange)
 4. Bitwise operations for anticommutation checks
@@ -128,31 +129,83 @@ PAULI_X = 1
 PAULI_Y = 2
 PAULI_Z = 3
 
+WORD_BITS = 64
+_WORD_MASK = (1 << WORD_BITS) - 1
+
+
+def num_words(n_qubits):
+    """Number of uint64 words needed for n_qubits bits (at least 1)."""
+    return max(1, -(-n_qubits // WORD_BITS))
+
+
 def encode_pauli_string(pauli_key, n_qubits):
     """
-    Encode a Pauli string (tuple of (qubit, op) pairs) into two integer arrays.
+    Encode a Pauli string (tuple of (qubit, op) pairs) into two uint64 word arrays.
+
+    Qubit q is bit q % 64 of word q // 64, so any number of qubits works.
 
     Args:
         pauli_key: tuple of (qubit, operator) pairs
-        n_qubits: total number of qubits
+        n_qubits: total number of qubits (sets the number of words W)
 
     Returns:
-        x_bits, z_bits: Two bit arrays representing the Pauli string
+        x_bits, z_bits: uint64 arrays of length W = ceil(n_qubits / 64), at least 1
         (X = (1,0), Y = (1,1), Z = (0,1), I = (0,0))
+
+    Example:
+        'X0 Y64' with n_qubits=65 -> x = [1, 1], z = [0, 1]
     """
-    x_bits = 0
-    z_bits = 0
+    x_int = 0
+    z_int = 0
 
     for qubit, op in pauli_key:
+        if not 0 <= qubit < n_qubits:
+            raise ValueError(f"Qubit index {qubit} is outside 0..{n_qubits - 1}.")
         if op == 'X':
-            x_bits |= (1 << qubit)
+            x_int |= (1 << qubit)
         elif op == 'Y':
-            x_bits |= (1 << qubit)
-            z_bits |= (1 << qubit)
+            x_int |= (1 << qubit)
+            z_int |= (1 << qubit)
         elif op == 'Z':
-            z_bits |= (1 << qubit)
+            z_int |= (1 << qubit)
 
+    W = num_words(n_qubits)
+    x_bits = np.array([(x_int >> (WORD_BITS * w)) & _WORD_MASK for w in range(W)],
+                      dtype=np.uint64)
+    z_bits = np.array([(z_int >> (WORD_BITS * w)) & _WORD_MASK for w in range(W)],
+                      dtype=np.uint64)
     return x_bits, z_bits
+
+
+@njit(inline='always')
+def _parity64(v):
+    """Parity (0 or 1, uint64) of the set bits of a uint64, by xor-folding."""
+    v ^= v >> np.uint64(32)
+    v ^= v >> np.uint64(16)
+    v ^= v >> np.uint64(8)
+    v ^= v >> np.uint64(4)
+    v ^= v >> np.uint64(2)
+    v ^= v >> np.uint64(1)
+    return v & np.uint64(1)
+
+
+@njit(inline='always')
+def _symplectic_rows(x, z, a, b):
+    """
+    XOR over all words of (x_a & z_b) ^ (z_a & x_b) for rows a, b of the (N, W)
+    arrays x, z.  Rows a and b anticommute iff the parity of its popcount is odd;
+    parities add under XOR, so these values can be XOR-ed before one _parity64.
+    """
+    acc = (x[a, 0] & z[b, 0]) ^ (z[a, 0] & x[b, 0])
+    for w in range(1, x.shape[1]):
+        acc ^= (x[a, w] & z[b, w]) ^ (z[a, w] & x[b, w])
+    return acc
+
+
+@njit(inline='always')
+def _anticommute_rows(x, z, a, b):
+    """1 (uint64) if rows a and b anticommute, else 0."""
+    return _parity64(_symplectic_rows(x, z, a, b))
 
 
 @njit
@@ -160,71 +213,17 @@ def pauli_anticommute(x1, z1, x2, z2):
     """
     Check if two Pauli strings anticommute using bitwise operations.
 
-    Two Pauli strings anticommute if the number of positions where
-    they both have non-identity, non-equal operators is odd.
-
     Args:
-        x1, z1: X and Z bits for first Pauli string
-        x2, z2: X and Z bits for second Pauli string
+        x1, z1: length-W uint64 X and Z words of the first Pauli string
+        x2, z2: length-W uint64 X and Z words of the second Pauli string
 
     Returns:
         True if they anticommute, False otherwise
     """
-    # Operators differ if either x-bits or z-bits differ
-    # Both are non-identity if (x|z) != 0
-    diff = ((x1 ^ x2) | (z1 ^ z2)) & (x1 | z1) & (x2 | z2)
-
-    # Count bits set in diff
-    count = 0
-    while diff:
-        count += diff & 1
-        diff >>= 1
-
-    return (count % 2) == 1
-
-
-@njit
-def compute_commutator_norm_fast(x1, z1, c1, x2, z2, c2):
-    """
-    Compute the norm of commutator [P1, P2] where P1, P2 are Pauli strings.
-
-    Returns 2*|c1*c2| if they anticommute, 0 otherwise.
-    """
-    if not pauli_anticommute(x1, z1, x2, z2):
-        return 0.0
-    return 2.0 * abs(c1 * c2)
-
-
-@njit
-def pauli_product_bits(x1, z1, x2, z2):
-    """
-    Pauli string proportional to the product P1 * P2, as (x_bits, z_bits).
-
-    The product is the XOR of the x masks and of the z masks (e.g. X*Z -> Y).
-    The phase is dropped, which is fine because only norms are needed.
-    """
-    x_prod = x1 ^ x2
-    z_prod = z1 ^ z2
-
-    return x_prod, z_prod
-
-
-@njit
-def compute_nested_commutator_norm_fast(x_outer, z_outer, c_outer,
-                                        x_inner, z_inner, c_inner):
-    """
-    Norm of [c_outer * P_outer, c_inner * P_inner] for two weighted Pauli strings.
-
-    Used for the outer commutator of a nested commutator: (x_inner, z_inner,
-    c_inner) is the already-computed inner commutator (its Pauli string up to
-    phase, and the magnitude of its coefficient).  The inner commutator is not
-    computed here.
-
-    Returns 2*|c_outer * c_inner| if the strings anticommute, 0 otherwise.
-    """
-    if not pauli_anticommute(x_outer, z_outer, x_inner, z_inner):
-        return 0.0
-    return 2.0 * abs(c_outer * c_inner)
+    acc = np.uint64(0)
+    for w in range(x1.shape[0]):
+        acc ^= (x1[w] & z2[w]) ^ (z1[w] & x2[w])
+    return _parity64(acc) == np.uint64(1)
 
 
 @njit(parallel=True)
@@ -233,13 +232,13 @@ def batch_compute_C1(x_bits, z_bits, coeffs, indices, N):
     Compute C1 samples in parallel for multiple random pairs.
 
     Args:
-        x_bits, z_bits: Arrays of X and Z bits for all Pauli strings
+        x_bits, z_bits: (N, W) uint64 arrays of X and Z words for all Pauli strings
         coeffs: Array of coefficients for all Pauli strings
         indices: Array of (i, j) pairs to sample
         N: number of Pauli strings
 
     Returns:
-        Array of norm values for each pair
+        Array of norm values 2*|c_i*c_j| (0 if the strings commute) for each pair
     """
     n_samples = len(indices)
     norms = np.zeros(n_samples)
@@ -247,10 +246,8 @@ def batch_compute_C1(x_bits, z_bits, coeffs, indices, N):
     for idx in prange(n_samples):
         i = indices[idx, 0]
         j = indices[idx, 1]
-        norms[idx] = compute_commutator_norm_fast(
-            x_bits[i], z_bits[i], coeffs[i],
-            x_bits[j], z_bits[j], coeffs[j]
-        )
+        if _anticommute_rows(x_bits, z_bits, i, j):
+            norms[idx] = 2.0 * abs(coeffs[i] * coeffs[j])
 
     return norms
 
@@ -260,8 +257,12 @@ def batch_compute_C21(x_bits, z_bits, coeffs, indices, N):
     """
     Compute C21 samples in parallel for multiple random triples (i, j, k).
 
+    [H_i, [H_j, H_k]] is nonzero iff H_j, H_k anticommute and H_i anticommutes
+    with the product string P_j P_k.  H_i anticommutes with P_j P_k iff it
+    anticommutes with exactly one of P_j, P_k, so no product is formed.
+
     Returns:
-        Array of nested commutator norms for [H_i, [H_j, H_k]]
+        Array of nested commutator norms 4*|c_i c_j c_k| (or 0)
     """
     n_samples = len(indices)
     norms = np.zeros(n_samples)
@@ -271,21 +272,11 @@ def batch_compute_C21(x_bits, z_bits, coeffs, indices, N):
         j = indices[idx, 1]
         k = indices[idx, 2]
 
-        # First compute inner commutator [H_j, H_k]
-        if not pauli_anticommute(x_bits[j], z_bits[j], x_bits[k], z_bits[k]):
-            norms[idx] = 0.0
-            continue
-
-        # Product of H_j and H_k
-        x_inner, z_inner = pauli_product_bits(x_bits[j], z_bits[j],
-                                              x_bits[k], z_bits[k])
-        c_inner = 2.0 * coeffs[j] * coeffs[k]
-
-        # Now compute nested commutator norm
-        norms[idx] = compute_nested_commutator_norm_fast(
-            x_bits[i], z_bits[i], coeffs[i],
-            x_inner, z_inner, c_inner
-        )
+        if _parity64(_symplectic_rows(x_bits, z_bits, j, k)):
+            acc = (_symplectic_rows(x_bits, z_bits, i, j)
+                   ^ _symplectic_rows(x_bits, z_bits, i, k))
+            if _parity64(acc):
+                norms[idx] = 4.0 * abs(coeffs[i] * coeffs[j] * coeffs[k])
 
     return norms
 
@@ -295,8 +286,11 @@ def batch_compute_C22(x_bits, z_bits, coeffs, indices, N):
     """
     Compute C22 samples in parallel for multiple random pairs (k, j).
 
+    [H_k, [H_k, H_j]] is nonzero iff H_k, H_j anticommute; then H_k
+    anticommutes with P_k P_j automatically (i == k case of the C21 rule).
+
     Returns:
-        Array of nested commutator norms for [H_k, [H_k, H_j]]
+        Array of nested commutator norms 4*|c_k|^2*|c_j| (or 0)
     """
     n_samples = len(indices)
     norms = np.zeros(n_samples)
@@ -305,21 +299,8 @@ def batch_compute_C22(x_bits, z_bits, coeffs, indices, N):
         k = indices[idx, 0]
         j = indices[idx, 1]
 
-        # First compute inner commutator [H_k, H_j]
-        if not pauli_anticommute(x_bits[k], z_bits[k], x_bits[j], z_bits[j]):
-            norms[idx] = 0.0
-            continue
-
-        # Product of H_k and H_j
-        x_inner, z_inner = pauli_product_bits(x_bits[k], z_bits[k],
-                                              x_bits[j], z_bits[j])
-        c_inner = 2.0 * coeffs[k] * coeffs[j]
-
-        # Now compute nested commutator norm with H_k
-        norms[idx] = compute_nested_commutator_norm_fast(
-            x_bits[k], z_bits[k], coeffs[k],
-            x_inner, z_inner, c_inner
-        )
+        if _anticommute_rows(x_bits, z_bits, k, j):
+            norms[idx] = 4.0 * abs(coeffs[k] * coeffs[k] * coeffs[j])
 
     return norms
 
@@ -332,11 +313,12 @@ def preprocess_pauli_terms(pauli_terms):
         pauli_terms: List of QubitOperator terms
 
     Returns:
-        x_bits, z_bits, coeffs, n_qubits
+        x_bits, z_bits, coeffs, n_qubits, where x_bits and z_bits are (N, W)
+        uint64 arrays with W = ceil(n_qubits / 64) (at least 1); qubit q is bit
+        q % 64 of word q // 64.
 
     Raises:
-        ValueError: If a term does not hold exactly one Pauli string, or if
-            the terms act on more than 62 qubits (masks are int64).
+        ValueError: If a term does not hold exactly one Pauli string.
     """
     N = len(pauli_terms)
 
@@ -352,20 +334,15 @@ def preprocess_pauli_terms(pauli_terms):
         if key:  # non-empty
             max_qubit = max(q for q, _ in key)
             n_qubits = max(n_qubits, max_qubit + 1)
-    if n_qubits > 62:
-        raise ValueError(
-            f"Terms act on {n_qubits} qubits; at most 62 are supported "
-            f"(Pauli masks are stored in int64)."
-        )
 
     # Encode all Pauli strings
-    x_bits = np.zeros(N, dtype=np.int64)
-    z_bits = np.zeros(N, dtype=np.int64)
+    W = num_words(n_qubits)
+    x_bits = np.zeros((N, W), dtype=np.uint64)
+    z_bits = np.zeros((N, W), dtype=np.uint64)
     coeffs = np.zeros(N, dtype=np.complex128)
 
     for i, term in enumerate(pauli_terms):
-        key = list(term.terms.keys())[0]
-        coeff = list(term.terms.values())[0]
+        (key, coeff), = term.terms.items()
 
         x_bits[i], z_bits[i] = encode_pauli_string(key, n_qubits)
         coeffs[i] = coeff
