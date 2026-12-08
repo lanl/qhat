@@ -1,7 +1,10 @@
 """
 Reference implementation for Trotter error coefficient estimation.
 
-Based on: Childs et al., "Theory of Trotter Error" (arXiv:1912.08854v3)
+Based on: Childs, Su, Tran, Wiebe, Zhu, "A Theory of Trotter Error"
+(arXiv:1912.08854v3), Eqs. (145) and (152).  The paper keeps inner sums inside
+the norm; here the triangle inequality is applied to them too (a valid, looser
+bound), which gives the domains used below.
 
 This file provides the original (slower) implementation for:
 - Testing and validation
@@ -124,27 +127,29 @@ def trotter_error_estimator(pauli_terms, time_limit, batch_size=100):
     """
     Monte Carlo estimation of Trotter error coefficients.
 
-    Reference: Childs et al., "Theory of Trotter Error" (arXiv:1912.08854v3)
+    Reference: Childs, Su, Tran, Wiebe, Zhu, "A Theory of Trotter Error" (arXiv:1912.08854v3)
 
     For first-order formulas (Equation 145):
-      Error ≤ (t²/2) * C1, where C1 = Σᵢ<ⱼ ||[Hᵢ, Hⱼ]||
+      Error ≤ (t²/2) * C1, where C1 = Σₖ<ⱼ ||[Hⱼ, Hₖ]||
 
     For second-order formulas (Equation 152):
       Error ≤ (t³/12) * C21 + (t³/24) * C22, where
-      C21 = Σₖ<ᵢ,ₖ<ⱼ ||[Hᵢ, [Hⱼ, Hₖ]]||  (all triples with k < i and k < j)
-      C22 = Σₖ<ⱼ ||[Hₖ, [Hₖ, Hⱼ]]||       (all pairs with k < j)
+      C21 = Σₖ Σ_{i>k, j>k} ||[Hᵢ, [Hⱼ, Hₖ]]||  (ordered (i, j), i == j included)
+      C22 = Σₖ<ⱼ ||[Hₖ, [Hₖ, Hⱼ]]||              (all pairs with k < j)
 
     Returns:
       (C1, C2) where C2 = C21/12 + C22/24
     """
     N = len(pauli_terms)
+    if N < 2:
+        return 0.0, 0.0
 
     # Dictionary to cache computed pair commutators.
     # Keys are sorted tuples (i, j) and values are (operator, norm).
     comm_dict = {}
 
     # ---------------------------
-    # Estimate C1 = sum_{i<j} ||[H_i, H_j]||
+    # Estimate C1 = sum_{k<j} ||[H_j, H_k]||
     # ---------------------------
     C1_sum = 0.0
     samples_C1 = 0
@@ -169,19 +174,20 @@ def trotter_error_estimator(pauli_terms, time_limit, batch_size=100):
     logger.debug(f"C1: {samples_C1} samples")
 
     # ---------------------------
-    # Estimate C21 = sum_{k<j, k<i} ||[H_i, [H_j, H_k]]||
+    # Estimate C21 = sum_k sum_{i>k, j>k} ||[H_i, [H_j, H_k]]||
     # ---------------------------
     C21_sum = 0.0
     samples_C21 = 0
+    k_counts = (N - 1 - np.arange(N - 1)) ** 2
+    k_probs = k_counts / k_counts.sum()
     start_time = time.time()
     while time.time() - start_time < time_limit/3:
         for _ in range(batch_size):
-            # Choose k in [0, N-2] and then sample two distinct indices i and j from {k+1, ..., N-1}
-            k = np.random.randint(0, N - 1)
-            valid = np.arange(k + 1, N)
-            if len(valid) < 2:
-                continue
-            i, j = np.random.choice(valid, size=2, replace=False)
+            # Uniform over ordered triples: k has (N-k-1)^2 of them, so draw k
+            # with that weight, then i and j independently from {k+1, ..., N-1}
+            k = np.random.choice(N - 1, p=k_probs)
+            i = np.random.randint(k + 1, N)
+            j = np.random.randint(k + 1, N)
             # Inner commutator: [H_j, H_k]
             key_inner = tuple(sorted((j, k)))
             if key_inner in comm_dict:
@@ -196,8 +202,8 @@ def trotter_error_estimator(pauli_terms, time_limit, batch_size=100):
             samples_C21 += 1
         if time.time() - start_time >= time_limit:
             break
-    # Total number of valid triples: for each k, there are C(N-k-1, 2) choices of (i,j).
-    total_C21 = sum(math.comb(N - k - 1, 2) for k in range(N - 1))
+    # Total number of ordered triples: for each k, (N-k-1)^2 choices of (i, j).
+    total_C21 = int(k_counts.sum())
     C21_est = C21_sum * (total_C21 / samples_C21) if samples_C21 > 0 else 0.0
     logger.debug(f"C21: {samples_C21} samples")
 
@@ -209,9 +215,12 @@ def trotter_error_estimator(pauli_terms, time_limit, batch_size=100):
     start_time = time.time()
     while time.time() - start_time < time_limit/3:
         for _ in range(batch_size):
-            # Sample a pair (k, j) with k < j.
-            k = np.random.randint(0, N - 1)
-            j = np.random.randint(k + 1, N)
+            # Sample a uniform pair, ordered so that k < j.
+            a = np.random.randint(0, N)
+            b = np.random.randint(0, N - 1)
+            if b >= a:
+                b += 1
+            k, j = min(a, b), max(a, b)
             key_inner = tuple(sorted((k, j)))
             if key_inner in comm_dict:
                 inner_op, _ = comm_dict[key_inner]
