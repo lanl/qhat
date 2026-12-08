@@ -232,6 +232,65 @@ class TestDriverPhysicalEigenvalues:
         assert "more than one phase turn" in log
 
 
+class TestDriverTimeAndBinLogging:
+    """The verbose log distinguishes recommended from used evolution time and gives the QPE bin."""
+
+    @staticmethod
+    def run_log(monkeypatch, tmp_path, algorithm_lines, unitary_options=""):
+        from qhat.analysis import driver
+        config_file = tmp_path / "config.py"
+        config_file.write_text(
+            f'general.output_directory = "{tmp_path}"\n'
+            'general.print_verbose()\n'
+            f'hamiltonian.load_pauli_strings("{DATA_PAULI}")\n'
+            'unitary.encode_ramped_trotter(energy_error=1e-1, trotter_order="second order", '
+            f'trotter_steps=3, ordering_method="lexicographical"{unitary_options})\n'
+            f'{algorithm_lines}\n'
+            'analysis.resource_estimator = "pyLIQTR"\n')
+        monkeypatch.setattr(sys, 'argv', ['driver.py', str(config_file)])
+        driver.run()
+        return (tmp_path / "analysis.log").read_text()
+
+    @staticmethod
+    def logged_values(log, label):
+        line = next(x for x in log.splitlines() if label in x)
+        return float(line.split("= ")[1].split(" *")[0])
+
+    @pytest.mark.parametrize("energy_error", [None, 0.037])
+    def test_qpe_bin_line(self, monkeypatch, tmp_path, energy_error):
+        lines = ('algorithm.method = "QPE: QHAT flexible"\n'
+                 'algorithm.num_phase_qubits = 5')
+        if energy_error is not None:
+            lines += f'\nalgorithm.energy_error = {energy_error}'
+            lines += '\nalgorithm.probability_of_failure = 0.3'
+        log = self.run_log(monkeypatch, tmp_path, lines)
+        t = self.logged_values(log, "evolution time used")
+        line = next(x for x in log.splitlines() if "QPE energy bin" in x)
+        width = 2 * np.pi / (t * 2 ** 5)
+        assert f"= {width:.4g} (t = {t:.5g} hbar, P = 5 phase qubits; " in line
+        if energy_error is None:
+            assert line.endswith("algorithm.energy_error not set)")
+        else:
+            assert line.endswith(f"algorithm.energy_error = {energy_error})")
+
+    def test_no_bin_line_for_time_evolution(self, monkeypatch, tmp_path):
+        log = self.run_log(monkeypatch, tmp_path, 'algorithm.method = "time evolution"')
+        assert "QPE energy bin" not in log
+
+    def test_recommended_and_used_agree_without_override(self, monkeypatch, tmp_path):
+        log = self.run_log(monkeypatch, tmp_path, 'algorithm.method = "time evolution"')
+        assert (self.logged_values(log, "recommended evolution time")
+                == self.logged_values(log, "evolution time used"))
+        assert "user timestep override" not in log
+
+    def test_used_shows_the_override(self, monkeypatch, tmp_path):
+        log = self.run_log(monkeypatch, tmp_path, 'algorithm.method = "time evolution"',
+                           unitary_options=", timestep=0.83")
+        assert self.logged_values(log, "evolution time used") == 0.83
+        assert self.logged_values(log, "recommended evolution time") != 0.83
+        assert self.logged_values(log, "user timestep override") == 0.83
+
+
 # =================================================================================================
 # Hamiltonian constructor: identity rules
 # =================================================================================================

@@ -15,7 +15,7 @@ from qhat.analysis.algorithm import (
 from qhat.analysis.analysis import analyze_algorithm
 from qhat.analysis.configuration import load_configuration
 from qhat.analysis.hamiltonian import get_physical_hamiltonian
-from qhat.analysis.qubit_summary import log_qubit_summary
+from qhat.analysis.qubit_summary import log_qpe_energy_bin, log_qubit_summary
 from qhat.analysis.unitary import encode_as_unitary
 
 logger = logging.getLogger("qhat.analysis.driver")
@@ -72,7 +72,7 @@ def run():
         energy_window = (Elo, Ehi)
         logger.verbose(f"-- QPE energy window = [{Elo}, {Ehi}), midpoint = {(Elo + Ehi) / 2}")
         logger.verbose(f"-- phase scale factor = {phase_scale}")
-        logger.verbose(f"-- evolution time = {tevol_hbar} * hbar")
+        logger.verbose(f"-- recommended evolution time = {tevol_hbar} * hbar")
 
         # check for user-defined timestep
         if getattr(state.config_unitary, 'timestep', None) is not None:
@@ -82,6 +82,7 @@ def run():
         tevol_hbar = require_real_scalar("evolution time t/hbar", tevol_hbar)
         if tevol_hbar <= 0:
             raise ValueError(f"Evolution time t/hbar must be positive, got {tevol_hbar}.")
+        logger.verbose(f"-- evolution time used = {tevol_hbar} * hbar")
         if tevol_hbar * (Ehi - Elo) > 2 * math.pi:
             logger.warning(
                 f"Evolution time t/hbar = {tevol_hbar} maps the energy window [{Elo}, {Ehi}) onto "
@@ -100,6 +101,7 @@ def run():
     algorithm = build_algorithm(
             state.config_algorithm,
             unitary_hamiltonian)
+    log_qpe_energy_bin(state.config_algorithm, unitary_hamiltonian, algorithm, tevol_hbar)
 
     # Analysis ____________________________________________________________________________________
 
