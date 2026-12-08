@@ -126,7 +126,7 @@ class TestSignControlled:
 
     def test_terms_and_counts(self):
         """Each term gets a Z on the new first qubit and the opposite sign: 1 rotation and 2
-        more CNOTs than the term; the identity factor becomes 1 rotation on the control, once."""
+        more CNOTs than the term; the identity phase becomes 1 rotation on the control, once."""
         v = trotter(num_steps=3)
         s = v.sign_controlled()
         assert [(term.pauli_string.to_dense(), term.coefficient)

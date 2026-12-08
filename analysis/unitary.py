@@ -449,7 +449,7 @@ def encode_ramped_trotter(
         from qhat.common.trotter_original import build_ramped_trotterized_unitary
         # Original implementation doesn't support combine_terms or tensor_contraction_method parameters
         # This deprecated implementation still Trotterizes the identity like any other term
-        # (repeated every ramp and step) instead of factoring it out.
+        # (repeated every ramp and step) and does not factor it out.
         return build_ramped_trotterized_unitary(
                 ((pstr.to_dense(), coeff)
                  for term in hamiltonian_terms

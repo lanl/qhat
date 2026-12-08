@@ -222,8 +222,8 @@ class Hamiltonian:
         is only logged, for comparison.  The identity coefficient c is not changed by the midpoint
         shift: the shift is only used inside this computation.
 
-        The constructor has already combined like terms, so +P and -P have cancelled instead of
-        both adding to K.
+        The constructor has already combined like terms, so +P and -P have cancelled and do not
+        both add to K.
         Raises ValueError if any term is not Hermitian.
         """
         # The midpoint and half-width are defined only for Hermitian terms, and the interval

@@ -408,7 +408,7 @@ class TestTrotterization:
         trotter = self.make(ctrl_values=ctrl_values)
         direct = attrs.evolve(trotter, multi_control_method="direct")
         expected = TComplexity()
-        # The identity factor, once: Rz on the last control controlled on the others, ...,
+        # The identity phase, once: Rz on the last control controlled on the others, ...,
         # then a phase
         expected += TComplexity(clifford=2, rotations=3)
         if k == 3:
@@ -476,7 +476,7 @@ class TestTrotterization:
         bloqs = [binst.bloq for binst in trotter.decompose_bloq().bloq_instances]
         terms = [b for b in bloqs if isinstance(b, PauliStringEvolution)]
         if method == "direct":
-            assert len(terms) == trotter.num_operations + 1    # + 1 for the identity factor
+            assert len(terms) == trotter.num_operations + 1    # + 1 for the identity phase
             assert all(t.ctrl_values == (1, 0) for t in terms)
         else:
             # The AND, one singly-controlled Trotterization, the uncompute

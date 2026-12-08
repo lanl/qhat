@@ -294,6 +294,37 @@ class TestCaching:
         # Should be the exact same object (cached)
         assert U1 is U2
 
+    def test_different_forms_cached_independently(self):
+        """Each (operator_type, representation) form has its own cache entry."""
+        H = np.array([[1.0, 0.5], [0.5, 2.0]])
+        op = OperatorRepresentation(
+            data=H,
+            operator_type='hamiltonian',
+            representation='dense_matrix',
+            tevol_hbar=0.7,
+            energy_center=1.5
+        )
+
+        forms = [
+            ('hamiltonian', 'dense_matrix'),
+            ('hamiltonian', 'eigendecomposition'),
+            ('time_evolution', 'dense_matrix'),
+            ('time_evolution', 'eigendecomposition'),
+        ]
+        first = {f: op.get(operator_type=f[0], representation=f[1]) for f in forms}
+
+        # Repeated gets return the cached object
+        for f in forms:
+            assert op.get(operator_type=f[0], representation=f[1]) is first[f]
+
+        # The forms are distinct objects, and the cached U matches exp(-i H t)
+        assert len({id(v) for v in first.values()}) == len(forms)
+        np.testing.assert_allclose(
+            first[('time_evolution', 'dense_matrix')],
+            scipy.linalg.expm(-1j * H * 0.7),
+            atol=1e-12
+        )
+
 
 class TestEdgeCases:
     """Test edge cases and numerical stability."""

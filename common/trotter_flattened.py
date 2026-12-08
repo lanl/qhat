@@ -265,7 +265,7 @@ class Trotterization(Bloq):
 
     The identity commutes with everything, so U = exp(-i c t / ℏ) * Trotter(sum_i T_i) exactly:
     c is kept out of the Trotter sequence, in `identity_coefficient`, and c I is applied once for
-    the full time.  Under control that is one controlled phase, instead of one per step and ramp.
+    the full time.  Under control that is a single controlled phase.
 
     The Trotterization uses ramped coefficients (e.g., second-order, fourth-order methods)
     to achieve higher accuracy. All steps and ramps are expanded into a single flat
@@ -596,7 +596,7 @@ class Trotterization(Bloq):
         same controls. With 2 or more controls and the "ancilla" method, the controls are first
         ANDed into one ancilla, which controls a singly-controlled Trotterization. With the
         "ancilla" rotation method, the terms' phases on the control are applied last, as one.
-        The identity factor comes once, after the sequence (it commutes, so the place is free).
+        The identity phase comes once, after the sequence (it commutes, so the place is free).
         """
         if controls.uses_and_ancilla(self.ctrl_values, self.multi_control_method):
             return controls.add_with_and_ancilla(bb, self, **soqs)
@@ -623,7 +623,7 @@ class Trotterization(Bloq):
     @cached_property
     def _control_phase(self) -> float:
         """The sum of the terms' `control_phase`s over the whole circuit, from `_occurrences`, so
-        it doesn't expand the sequence, plus the identity factor's once. Example: 3 steps of a
+        it doesn't expand the sequence, plus the identity phase once. Example: 3 steps of a
         term that leaves phi each time give 3 phi."""
         phase = sum(n * self._term_evolution(term_idx, coeff).control_phase
                     for (term_idx, coeff), n in self._occurrences().items())
@@ -654,7 +654,7 @@ class Trotterization(Bloq):
         )
 
     def _identity_evolution(self, forward_only: bool = False):
-        """The bloq for the identity factor, exp(-i c time / hbar) over the full time, with the
+        """The bloq for the identity phase, exp(-i c time / hbar) over the full time, with the
         adjoint flag and controls of this Trotterization (like `_term_evolution`); with
         `forward_only`, the plain uncontrolled forward evolution. Needs a nonzero
         `identity_coefficient`. Applies `_identity_term` (-c Z (x) I when sign-controlled)."""
@@ -696,7 +696,7 @@ class Trotterization(Bloq):
         repeat pattern. The callees are exactly the decomposition's bloqs: the same coefficients,
         time step, adjoint flag and controls. With the "ancilla" method and 2 or more controls,
         they are the AND, its uncompute, and this bloq with one control. With the "ancilla"
-        rotation method they include the summed phase on the control. The identity factor
+        rotation method they include the summed phase on the control. The identity phase
         counts once.
         """
         if controls.uses_and_ancilla(self.ctrl_values, self.multi_control_method):
@@ -719,7 +719,7 @@ class Trotterization(Bloq):
         Uses the terms' evolution bloqs to match the decomposition used in
         build_composite_bloq, with the same controls. The "ancilla" method adds the AND ladder
         once and counts the terms with one control. The "ancilla" rotation method adds the
-        summed phase on the control once. The identity factor counts once.
+        summed phase on the control once. The identity phase counts once.
         """
         if controls.uses_and_ancilla(self.ctrl_values, self.multi_control_method):
             return controls.and_ancilla_t_complexity(self)
@@ -818,7 +818,7 @@ class Trotterization(Bloq):
 
     def _forward_matrix(self) -> np.ndarray:
         """The uncontrolled, forward matrix U, by the configured contraction method (not
-        "qualtran"), times the identity factor's phase."""
+        "qualtran"), times the identity phase."""
         unitary = self._forward_sequence_matrix()
         if self._identity_term is not None:
             # The factor commutes with the sequence, so the side doesn't matter
@@ -826,7 +826,7 @@ class Trotterization(Bloq):
         return unitary
 
     def _forward_sequence_matrix(self) -> np.ndarray:
-        """The uncontrolled, forward matrix of the Trotter sequence alone (no identity factor)."""
+        """The uncontrolled, forward matrix of the Trotter sequence alone (no identity phase)."""
         forced_method = self.tensor_contraction_method
         if forced_method is not None and forced_method != "auto":
             if forced_method == "incremental":
@@ -931,7 +931,7 @@ class Trotterization(Bloq):
 
     @property
     def num_terms(self) -> int:
-        """Number of terms in the Trotter sequence (the identity factor not included)."""
+        """Number of terms in the Trotter sequence (the identity phase not included)."""
         return len(self.hamiltonian_terms)
 
     @property
@@ -1082,7 +1082,7 @@ class Trotterization(Bloq):
         the "ancilla" method with k >= 2 controls, and 1 for the "ancilla" rotation method.
 
         Nothing else in the decomposition allocates qubits, so this is the peak number in use (the
-        identity factor's controlled phase allocates none; with "direct" it may borrow the system
+        the controlled identity phase allocates none; with "direct" it may borrow the system
         qubits as dirty ancillas).
         """
         if isinstance(cost_key, QubitCount):

@@ -492,7 +492,7 @@ class TestControlledTrotterization:
         assert tc.rotations > 0 and qubits == 6 + 3
 
 
-class TestIdentityFactor:
+class TestIdentityPhase:
     """FlexibleQPE with a Hamiltonian with an identity part c I (in `identity_coefficient`)."""
 
     TERMS = pauli_terms([("XZI", 0.5), ("ZIY", 0.3), ("YXX", -0.2)])

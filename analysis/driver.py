@@ -60,12 +60,13 @@ def run():
 
         # The QPE energy window [Elo, Ehi) is the range of energies that one full turn of the phase
         # register covers.  It is rounded out from [Elo1, Ehi1] to a whole number of phase qubits
-        # (see qpe_energy_window) and keeps the same midpoint.  The Hamiltonian is not shifted: the
-        # circuit applies the physical identity coefficient.  Phases are only defined modulo 2 pi,
-        # so the analysis unwraps each one relative to the window midpoint E_c, which maps it to
-        # [E_c - pi/t, E_c + pi/t).  Choosing t = 2 pi / (s (Ehi - Elo)) with phase scale factor
-        # s >= 1 makes that interval contain [Elo, Ehi) with room to spare, so no energy in the
-        # window lands exactly on the wrap-around point and the unwrapping is unambiguous.
+        # (see qpe_energy_window) and keeps the same midpoint.  The Hamiltonian is the physical
+        # operator, and the circuit applies its physical identity coefficient.  Phases are only
+        # defined modulo 2 pi, so the analysis unwraps each one relative to the window midpoint
+        # E_c, which maps it to [E_c - pi/t, E_c + pi/t).  Choosing t = 2 pi / (s (Ehi - Elo))
+        # with phase scale factor s >= 1 makes that interval contain [Elo, Ehi): at s = 1 it
+        # equals the window, and for s > 1 it has room to spare.  Either way every energy in the
+        # window unwraps to itself.
         Elo, Ehi = qpe_energy_window(state.config_algorithm, Elo1, Ehi1)
         phase_scale = getattr(state.config_unitary, 'phase_scale_factor', 1.0)
         tevol_hbar = 2 * math.pi / (phase_scale * (Ehi - Elo))

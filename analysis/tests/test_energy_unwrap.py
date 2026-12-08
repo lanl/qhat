@@ -1,8 +1,8 @@
 """
-Tests for the physical (never shifted) Hamiltonian and the U -> H phase unwrap.
+Tests for the physical Hamiltonian and the U -> H phase unwrap.
 
-The identity coefficient c is applied outside the Trotter sequence and the Hamiltonian is never
-shifted.  Converting U = exp(-i H t) back to H unwraps each phase into the window
+The identity coefficient c is applied outside the Trotter sequence and the Hamiltonian is the
+physical operator.  Converting U = exp(-i H t) back to H unwraps each phase into the window
 [E_c - pi/t, E_c + pi/t), where E_c is the midpoint of the QPE energy window.
 """
 

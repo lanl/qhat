@@ -35,7 +35,7 @@ def expand_ramped_trotterization(
     Creates dummy Pauli terms and returns the expanded sequence.
     """
     # Create dummy pauli terms (using 'X', 'Y', 'Z' pattern; no 'I', which Trotterization would
-    # move into its identity factor)
+    # move into its identity phase)
     pauli_chars = ['X', 'Y', 'Z']
     pauli_terms = tuple(
         (pauli_chars[i % len(pauli_chars)], 1.0)
@@ -1884,7 +1884,7 @@ def block_matrix(unitary, ctrl_value):
 
 def hand_count(trotter):
     """Controlled cost per term occurrence: uncontrolled Cliffords + 2 CNOTs and 2 rotations;
-    the identity factor is 1 rotation on the control, once."""
+    the identity phase is 1 rotation on the control, once."""
     from collections import Counter
     from qualtran.cirq_interop.t_complexity_protocol import TComplexity
     total = TComplexity()
@@ -2119,12 +2119,12 @@ class TestCallGraph:
         """With 1 step the bridge repeats 0 times; it must not appear as a callee."""
         counts = dict(self.make("second order", num_steps=1).build_call_graph(None))
         assert all(n > 0 for n in counts.values())
-        # + 1 for the identity factor
+        # + 1 for the identity phase
         assert sum(counts.values()) == self.make("second order", num_steps=1).num_operations + 1
 
     def test_counts_add_up_to_num_operations(self):
         trotter = self.make(num_steps=7, ctrl_values=(1,))
-        # + 1 for the identity factor
+        # + 1 for the identity phase
         assert sum(n for _, n in trotter.build_call_graph(None)) == trotter.num_operations + 1
 
     def test_callees_carry_controls_and_adjoint(self):
@@ -2181,10 +2181,10 @@ class TestCallGraph:
 
 
 # ==================================================================================
-# Test: Identity factor
+# Test: Identity phase
 # ==================================================================================
 
-class TestIdentityFactor:
+class TestIdentityPhase:
     """The identity part c I is pulled out of the sequence and applied once, for the full time."""
 
     # Non-commuting terms, an identity split over two terms, and generic time, hbar and steps
@@ -2205,7 +2205,7 @@ class TestIdentityFactor:
         return attrs.evolve(trotter, **kwargs)
 
     def without(self, trotter):
-        """The same Trotterization with no identity factor."""
+        """The same Trotterization with no identity phase."""
         return attrs.evolve(trotter, identity_coefficient=0.0)
 
     def phase(self, is_adjoint=False):
@@ -2372,7 +2372,7 @@ class TestIdentityFactor:
         assert attrs.evolve(signed) == signed
         assert hash(attrs.evolve(signed)) == hash(signed)
         assert attrs.evolve(signed, is_sign_controlled=True) == signed
-        # Differing only in the flag (no identity factor, so both are valid)
+        # Differing only in the flag (no identity phase, so both are valid)
         bare = attrs.evolve(signed, identity_coefficient=0.0)
         assert attrs.evolve(bare, is_sign_controlled=False) != bare
         assert "is_sign_controlled=True" in repr(signed)

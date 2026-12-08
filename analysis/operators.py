@@ -5,7 +5,7 @@ This module provides the OperatorRepresentation class for managing quantum opera
 that can be represented as either Hamiltonians or time-evolution operators, in various
 computational representations (dense matrices, eigendecompositions).
 
-Hamiltonians are always physical (never shifted).  Converting U = exp(-i H t) back to H only
+Hamiltonians are the physical operator.  Converting U = exp(-i H t) back to H only
 determines each energy modulo 2 pi / t, so the conversion picks the one inside a window of that
 width centered on `energy_center`.  For example, with t = 1 and energy_center = 10, the phase
 exp(-i 10.5) converts to 10.5, not 10.5 - 2 pi.
@@ -324,8 +324,8 @@ class OperatorRepresentation:
         Convert eigenvalues between 'hamiltonian' and 'time_evolution'.
 
         H -> U is lambda = exp(-i E t).  U -> H returns the energy inside the window
-        [E_c - pi/t, E_c + pi/t), where E_c is `energy_center` (required for U -> H).  Same-type conversion returns the
-        values unchanged.
+        [E_c - pi/t, E_c + pi/t), where E_c is `energy_center` (required for U -> H).
+        Same-type conversion returns the values unchanged.
         """
         result = eigenvalues.copy()
         if from_type == 'hamiltonian' and to_type == 'time_evolution':
