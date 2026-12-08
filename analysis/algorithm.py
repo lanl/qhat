@@ -448,18 +448,38 @@ def build_algorithm(
 
 # -------------------------------------------------------------------------------------------------
 
-def qpe_energy_window(config_algorithm: AlgorithmConfiguration, Elo, Ehi):
+def qpe_energy_margin(config_unitary, config_algorithm):
+    """Energy to add on each side of the spectrum bounds so the QPE window still contains
+    every energy it must decode: unitary.energy_error + algorithm.energy_error (0 if unset).
+
+    The first covers the shift of the implemented unitary's eigenvalues by the Trotter error; the
+    second covers the QPE estimate, which can land that far from the true energy (and would wrap
+    to the other end of the window).  For example, errors 0.05 and 0.1 give a margin of 0.15.
+    """
+    margin = 0.0
+    for name, value in (("unitary.energy_error", getattr(config_unitary, "energy_error", None)),
+                        ("algorithm.energy_error", config_algorithm.energy_error)):
+        if value is not None:
+            margin += require_real_scalar(name, value)
+    return margin
+
+def qpe_energy_window(config_algorithm: AlgorithmConfiguration, Elo, Ehi, margin=0.0):
     """Energy window [lo, hi) to map onto one full phase turn (t = 2 pi / (hi - lo)).
 
-    With algorithm.energy_error set, the width is rounded up to 2**P0 * energy_error, so each bin
+    The bounds are first widened by `margin` on each side (see `qpe_energy_margin`).  With
+    algorithm.energy_error set, the width is then rounded up to 2**P0 * energy_error, so each bin
     of a P0-bit phase register is exactly energy_error wide; the extra width is split evenly above
-    and below [Elo, Ehi).  Otherwise the window is [Elo, Ehi).  For example, [-1.5, 1.5) with
-    energy_error 0.1 gives P0 = 5 and [-1.6, 1.6).
+    and below.  Otherwise the window is [Elo - margin, Ehi + margin).  For example, [-1.4, 1.4)
+    with margin 0.05 and energy_error 0.1 has width 3.0, so P0 = 5 and the window is [-1.6, 1.6).
     """
     logger.info("Computing the QPE energy window.")
 
     Elo = require_real_scalar("lower energy bound", Elo)
     Ehi = require_real_scalar("upper energy bound", Ehi)
+    margin = require_real_scalar("energy window margin", margin)
+    if margin < 0:
+        raise ValueError(f"The energy window margin must be non-negative, got {margin}.")
+    Elo, Ehi = Elo - margin, Ehi + margin
     dE = config_algorithm.energy_error
     if dE is None:
         return (Elo, Ehi)
