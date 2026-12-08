@@ -1893,7 +1893,7 @@ def hand_count(trotter):
         active = [p for p in dense if p != 'I']
         basis = sum({'X': 2, 'Y': 4, 'Z': 0}[p] for p in active)
         total += n * TComplexity(clifford=basis + 2 * (len(active) - 1) + 2, rotations=2)
-    if trotter.identity_factor is not None:
+    if trotter.identity_coefficient != 0:
         total += TComplexity(rotations=1)
     return total
 
@@ -2206,7 +2206,7 @@ class TestIdentityFactor:
 
     def without(self, trotter):
         """The same Trotterization with no identity factor."""
-        return attrs.evolve(trotter, identity_factor=None)
+        return attrs.evolve(trotter, identity_coefficient=0.0)
 
     def phase(self, is_adjoint=False):
         return np.exp((1j if is_adjoint else -1j) * self.C * self.TIME / self.HBAR)
@@ -2215,29 +2215,36 @@ class TestIdentityFactor:
 
     def test_identity_terms_are_combined(self):
         trotter = self.make()
-        assert trotter.identity_factor == IdentityTerm(3, self.C)
+        assert trotter.identity_coefficient == self.C
         assert trotter.hamiltonian_terms == _terms(self.BASE)
         assert not any(isinstance(t, IdentityTerm) for t in trotter.hamiltonian_terms)
         assert trotter.num_terms == 3
 
     def test_no_identity_gives_no_factor(self):
-        assert self.make(identity=False).identity_factor is None
+        assert self.make(identity=False).identity_coefficient == 0
 
-    def test_explicit_factor_is_added_to_the_terms(self):
+    def test_explicit_coefficient_is_added_to_the_terms(self):
         trotter = Trotterization(
             (*_terms(self.BASE), IdentityTerm(3, self.C1)), (0.5, 0.5), self.TIME, self.STEPS,
-            identity_factor=IdentityTerm(3, 0.25))
-        assert trotter.identity_factor == IdentityTerm(3, self.C1 + 0.25)
+            identity_coefficient=0.25)
+        assert trotter.identity_coefficient == self.C1 + 0.25
 
     def test_only_identity_raises(self):
         with pytest.raises(ValueError, match="not the identity"):
             Trotterization((IdentityTerm(3, self.C),), (1.0,), self.TIME, self.STEPS)
 
-    def test_bad_factor_raises(self):
-        for bad in (IdentityTerm(2, 1.0), SinglePauliTerm("XII", 1.0)):
-            with pytest.raises(ValueError, match="identity_factor"):
-                Trotterization(_terms(self.BASE), (1.0,), self.TIME, self.STEPS,
-                               identity_factor=bad)
+    def test_non_real_coefficient_raises(self):
+        with pytest.raises(ValueError, match="identity_coefficient must be real"):
+            Trotterization(_terms(self.BASE), (1.0,), self.TIME, self.STEPS,
+                           identity_coefficient=1.0 + 0.5j)
+        with pytest.raises(TypeError, match="identity_coefficient must be a real number"):
+            Trotterization(_terms(self.BASE), (1.0,), self.TIME, self.STEPS,
+                           identity_coefficient=IdentityTerm(3, 1.0))
+
+    def test_identity_on_other_qubits_raises(self):
+        with pytest.raises(ValueError, match="same number of qubits"):
+            Trotterization((*_terms(self.BASE), IdentityTerm(2, 1.0)), (1.0,), self.TIME,
+                           self.STEPS)
 
     def test_evolve_round_trip(self):
         trotter = self.make()
@@ -2245,11 +2252,11 @@ class TestIdentityFactor:
         assert hash(attrs.evolve(trotter)) == hash(trotter)
 
     @pytest.mark.parametrize("identities", [(0.0,), (0.45, -0.45)])
-    def test_zero_factor_is_dropped(self, identities):
+    def test_zero_identity_is_not_applied(self, identities):
         """A zero identity is exactly 1, so it costs no controlled phase."""
         terms = (*_terms(self.BASE), *(IdentityTerm(3, c) for c in identities))
         trotter = Trotterization(terms, (0.5, 0.5), self.TIME, self.STEPS, ctrl_values=(1,))
-        assert trotter.identity_factor is None
+        assert trotter.identity_coefficient == 0 and trotter._identity_term is None
         assert trotter == Trotterization(
             _terms(self.BASE), (0.5, 0.5), self.TIME, self.STEPS, ctrl_values=(1,))
 
@@ -2273,7 +2280,7 @@ class TestIdentityFactor:
     def test_strings_mention_the_factor(self):
         trotter = self.make()
         assert "identity" in str(trotter)
-        assert "identity_factor" in repr(trotter)
+        assert "identity_coefficient" in repr(trotter)
 
     # ---- Exactness ----
 
@@ -2335,8 +2342,8 @@ class TestIdentityFactor:
     def test_sign_controlled(self, method):
         trotter = self.make(method)
         signed = trotter.sign_controlled()
-        assert signed.identity_factor == IdentityTerm(3, self.C)
-        assert signed._applied_identity_factor == SinglePauliTerm("ZIII", -self.C)
+        assert signed.identity_coefficient == self.C
+        assert signed._identity_term == SinglePauliTerm("ZIII", -self.C)
         u = trotter.tensor_contract()
         expected = np.zeros((16, 16), dtype=complex)
         expected[:8, :8], expected[8:, 8:] = u.conj().T, u
@@ -2348,13 +2355,6 @@ class TestIdentityFactor:
             signed.decompose_bloq().tensor_contract(), expected, atol=1e-11)
         assert attrs.evolve(signed) == signed
 
-    def test_hand_built_sign_controlled_factor_raises(self):
-        """Z (x) I is only valid from sign_controlled(), which guarantees it commutes."""
-        terms = tuple(term.sign_controlled() for term in _terms(self.BASE))
-        with pytest.raises(ValueError, match="only from sign_controlled"):
-            Trotterization(terms, (0.5, 0.5), self.TIME, self.STEPS,
-                           identity_factor=SinglePauliTerm("ZIII", -self.C))
-
     def test_sign_controlled_twice_raises(self):
         with pytest.raises(ValueError, match="already sign-controlled"):
             self.make().sign_controlled().sign_controlled()
@@ -2365,11 +2365,6 @@ class TestIdentityFactor:
             attrs.evolve(signed,
                          hamiltonian_terms=(*signed.hamiltonian_terms, IdentityTerm(4, 0.3)))
 
-    def test_sign_controlled_factor_qubits_are_checked(self):
-        signed = self.make().sign_controlled()
-        with pytest.raises(ValueError, match="IdentityTerm on 3 qubits"):
-            attrs.evolve(signed, identity_factor=IdentityTerm(4, 0.3))
-
     @pytest.mark.parametrize("identity", [True, False])
     def test_sign_controlled_flag_round_trip_and_equality(self, identity):
         trotter = self.make(identity=identity)
@@ -2378,7 +2373,7 @@ class TestIdentityFactor:
         assert hash(attrs.evolve(signed)) == hash(signed)
         assert attrs.evolve(signed, is_sign_controlled=True) == signed
         # Differing only in the flag (no identity factor, so both are valid)
-        bare = attrs.evolve(signed, identity_factor=None)
+        bare = attrs.evolve(signed, identity_coefficient=0.0)
         assert attrs.evolve(bare, is_sign_controlled=False) != bare
         assert "is_sign_controlled=True" in repr(signed)
         assert "sign-controlled" in str(signed)

@@ -74,7 +74,7 @@ class IdentityTerm(BaseTerm):
         omit_control_phase: bool = False,
     ):
         # An all-identity string adds only a global (or controlled) phase, and no other gates.
-        # `Trotterization` factors the identity out of its sequence (`identity_factor`) and
+        # `Trotterization` factors the identity out of its sequence (`identity_coefficient`) and
         # applies this once, for the full time.
         return PauliStringEvolution(
             "I" * self._num_qubits, self.coefficient, t, hbar,

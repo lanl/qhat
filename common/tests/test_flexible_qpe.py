@@ -493,7 +493,7 @@ class TestControlledTrotterization:
 
 
 class TestIdentityFactor:
-    """FlexibleQPE with a Hamiltonian that has an identity part c I (kept in `identity_factor`)."""
+    """FlexibleQPE with a Hamiltonian with an identity part c I (in `identity_coefficient`)."""
 
     TERMS = pauli_terms([("XZI", 0.5), ("ZIY", 0.3), ("YXX", -0.2)])
 

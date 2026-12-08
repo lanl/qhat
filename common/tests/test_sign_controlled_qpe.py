@@ -43,8 +43,7 @@ def reference(tr, sign=1):
     for i, c in tr.expanded_sequence:
         term = tr.hamiltonian_terms[i]
         out = expm(-1j * sign * c * dt / tr.hbar * term.to_dense_matrix()) @ out
-    if tr.identity_factor is not None:
-        out = expm(-1j * sign * tr.time / tr.hbar * tr.identity_factor.to_dense_matrix()) @ out
+    out = np.exp(-1j * sign * tr.time / tr.hbar * tr.identity_coefficient) * out
     return out.conj().T if tr.is_adjoint else out
 
 
@@ -132,8 +131,8 @@ class TestSignControlled:
         s = v.sign_controlled()
         assert [(term.pauli_string.to_dense(), term.coefficient)
                 for term in s.hamiltonian_terms] == [('Z' + p, -h) for p, h in TERMS[:3]]
-        assert s.identity_factor == v.identity_factor == IdentityTerm(3, 0.6)
-        assert s._applied_identity_factor == SinglePauliTerm("ZIII", -0.6)
+        assert s.identity_coefficient == v.identity_coefficient == 0.6
+        assert s._identity_term == SinglePauliTerm("ZIII", -0.6)
         assert s.num_qubits == v.num_qubits + 1
         occurrences = len(v.expanded_sequence)
         tc, tc_v = t_complexity(s), t_complexity(v)

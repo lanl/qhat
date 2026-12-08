@@ -277,14 +277,14 @@ class TestEncoderIdentity:
         H = Hamiltonian.from_pauli_strings(dict(terms), 3)
         return encode_ramped_trotter(config, H, 0.61), captured
 
-    def test_identity_goes_to_identity_factor(self, monkeypatch):
+    def test_identity_goes_to_identity_coefficient(self, monkeypatch):
         with_identity, captured_with = self.encode(monkeypatch, self.PAULIS + [("III", 3.7)])
         without, captured_without = self.encode(monkeypatch, self.PAULIS)
 
         assert isinstance(with_identity, Trotterization)
-        assert with_identity.identity_factor == IdentityTerm(3, 3.7)
+        assert with_identity.identity_coefficient == 3.7
         assert not any(isinstance(term, IdentityTerm) for term in with_identity.hamiltonian_terms)
-        assert without.identity_factor is None
+        assert without.identity_coefficient == 0
 
         # The estimator saw the same operators with and without the identity ...
         assert captured_with == captured_without
