@@ -2361,7 +2361,7 @@ class TestIdentityFactor:
 
     def test_sign_controlled_rejects_identity_in_terms(self):
         signed = self.make().sign_controlled()
-        with pytest.raises(ValueError, match="not in hamiltonian_terms"):
+        with pytest.raises(ValueError, match=r"call sign_controlled\(\) on it instead"):
             attrs.evolve(signed,
                          hamiltonian_terms=(*signed.hamiltonian_terms, IdentityTerm(4, 0.3)))
 

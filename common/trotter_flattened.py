@@ -368,8 +368,12 @@ class Trotterization(Bloq):
             if isinstance(term, IdentityTerm):
                 if self._is_sign_controlled:
                     raise ValueError(
-                        "A sign-controlled Trotterization takes its identity in identity_factor "
-                        f"(on the original qubits), not in hamiltonian_terms; got {term!r}.")
+                        f"hamiltonian_terms contains {term!r}, but this Trotterization is "
+                        "sign-controlled (is_sign_controlled=True), so its terms must already be "
+                        "in sign-controlled form, acting on one more qubit than the Hamiltonian.  "
+                        "The identity cannot be among them.  Build the Trotterization from the "
+                        "original Hamiltonian terms (identity included) and call "
+                        "sign_controlled() on it instead.")
                 identity_factor = (term if identity_factor is None
                                    else identity_factor.combine_with(term))
             else:
