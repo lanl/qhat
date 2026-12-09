@@ -1,4 +1,4 @@
-"""The `multi_control_method` unitary option (plan D1): TOML, validation, plumbing and logging."""
+"""The `multi_control_method` unitary option: TOML, validation, plumbing and logging."""
 
 import logging
 
@@ -57,11 +57,6 @@ class TestEncodeRampedTrotter:
         assert trotter.multi_control_method == "direct"
         assert trotter.controlled().controlled().multi_control_method == "direct"
 
-    def test_original_with_method_raises(self, hamiltonian):
-        config = unitary_config(trotter_implementation="original", multi_control_method="direct")
-        with pytest.raises(ValueError, match="flattened"):
-            encode_ramped_trotter(config, hamiltonian, tevol_hbar=0.7)
-
 
 class TestLogging:
     def trotter(self, **kwargs):
@@ -97,7 +92,7 @@ class TestLogging:
 
 
 # -------------------------------------------------------------------------------------------------
-# The `controlled_rotation_method` unitary option (plan T10), by the same rules
+# The `controlled_rotation_method` unitary option, by the same rules
 # -------------------------------------------------------------------------------------------------
 
 class TestControlledRotationMethodOption:
@@ -126,12 +121,6 @@ class TestControlledRotationMethodOption:
         assert trotter.controlled_rotation_method == "ancilla"
         assert trotter.controlled().controlled_rotation_method == "ancilla"
 
-    def test_original_with_method_raises(self, hamiltonian):
-        config = unitary_config(trotter_implementation="original",
-                                controlled_rotation_method="ancilla")
-        with pytest.raises(ValueError, match="flattened"):
-            encode_ramped_trotter(config, hamiltonian, tevol_hbar=0.7)
-
     def test_conflict_with_direct_and_several_controls_raises(self, hamiltonian):
         """Two settings that can't both be honoured: the build raises instead of choosing."""
         trotter = encode_ramped_trotter(
@@ -144,7 +133,7 @@ class TestControlledRotationMethodOption:
             build_algorithm(config, trotter)
 
     def test_textbook_qpe_with_ancilla_raises(self, hamiltonian):
-        """TextbookQPE wraps U in Qualtran's Controlled, which loses the merged phase (R4)."""
+        """TextbookQPE wraps U in Qualtran's Controlled, which loses the merged phase."""
         trotter = encode_ramped_trotter(
             unitary_config(controlled_rotation_method="ancilla"), hamiltonian, tevol_hbar=0.7)
         config = AlgorithmConfiguration()

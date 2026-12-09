@@ -1,4 +1,4 @@
-"""Qubit summary (plan D3) and the `algorithm.control_values` setting that feeds it (plan T6)."""
+"""Qubit summary and the `algorithm.control_values` setting that feeds it."""
 
 import logging
 
@@ -105,7 +105,7 @@ class TestSummaryContent:
         assert "components add up to 4, but Qualtran QubitCount says 5" in caplog.text
 
     def test_textbook_qpe_total_unavailable(self, caplog):
-        """Known issue K1: Qualtran's QubitCount crashes on TextbookQPE; the summary survives."""
+        """Qualtran's QubitCount crashes on TextbookQPE; the summary survives."""
         config = make_config("QPE: qualtran textbook", num_phase_qubits=3)
         text, _ = summary(caplog, config)
         assert "system qubits: 3" in text
@@ -150,7 +150,7 @@ class TestControlValuesSetting:
         "time evolution", "QPE: QHAT flexible", "QPE: qualtran textbook"])
     def test_other_methods_raise(self, method):
         """QPE wraps the unitary in Qualtran's `Controlled`, which would repeat the AND ladder
-        for every term (R2 finding 2), so it must never see several controls."""
+        for every term, so it must never see several controls."""
         config = make_config(method, num_phase_qubits=3, control_values=[1, 1])
         with pytest.raises(ValueError, match="only used by \"controlled time evolution\""):
             check_algorithm_settings(config, trotter())
@@ -163,7 +163,7 @@ class TestControlValuesSetting:
         ("controlled time evolution", [1, 2], "must be 0 or 1")])
     def test_build_algorithm_checks_the_setting(self, method, values, match):
         """`build_algorithm` runs the check itself, so no caller can skip it. Without it, QPE
-        would ignore `control_values` while the TOML recorded them (R3 finding 2)."""
+        would ignore `control_values` while the TOML recorded them."""
         config = make_config(method, num_phase_qubits=3, control_values=values)
         with pytest.raises(ValueError, match=match):
             build_algorithm(config, trotter())

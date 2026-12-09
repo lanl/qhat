@@ -3,7 +3,7 @@ Tests for mode selection and integration of Trotter error coefficient computatio
 
 Includes:
 - Mode selection (monte_carlo, exact, auto_exact)
-- Backward compatibility
+- Default parameters
 - Integration tests
 - Error handling
 """
@@ -21,7 +21,7 @@ from qhat.analysis.trotter_coefficients_fast import trotter_error_estimator_fast
 # Mode Selection Tests
 # =============================================================================
 
-def test_backward_compatibility():
+def test_default_parameters():
     """Default parameters should work unchanged."""
     H1 = QubitOperator('X0', 1.0)
     H2 = QubitOperator('Y0', 1.0)
@@ -31,11 +31,11 @@ def test_backward_compatibility():
     c1, c2 = trotter_error_estimator_fast(terms, 10)
 
     expected_c1 = 1.0
-    expected_c2 = 0.5  # C21 = C22 = 4 (i == j term now counted): 4/12 + 4/24; was 1/6
+    expected_c2 = 0.5  # C21 = C22 = 4 (C21 includes i == j): 4/12 + 4/24
 
     assert abs(c1 - expected_c1) < 1e-6, f"C1: expected {expected_c1}, got {c1}"
     assert abs(c2 - expected_c2) < 1e-6, f"C2: expected {expected_c2}, got {c2}"
-    print("✓ Test passed: Backward compatibility")
+    print("✓ Test passed: Default parameters")
 
 
 def test_explicit_monte_carlo():
@@ -47,7 +47,7 @@ def test_explicit_monte_carlo():
     c1, c2 = trotter_error_estimator_fast(terms, 10, mode='monte_carlo')
 
     assert abs(c1 - 1.0) < 1e-6
-    assert abs(c2 - 0.5) < 1e-6  # was 1/6; C21 = 4 now counts i == j
+    assert abs(c2 - 0.5) < 1e-6  # C21 = 4 includes i == j
     print("✓ Test passed: Explicit monte_carlo mode")
 
 
@@ -60,7 +60,7 @@ def test_exact_mode_small_system():
     c1, c2 = trotter_error_estimator_fast(terms, 10, mode='exact')
 
     assert abs(c1 - 1.0) < 1e-10, f"C1: expected 1.0, got {c1}"
-    assert abs(c2 - 0.5) < 1e-10, f"C2: expected 0.5, got {c2}"  # was 1/6; C21 = 4 now counts i == j
+    assert abs(c2 - 0.5) < 1e-10, f"C2: expected 0.5, got {c2}"  # C21 = 4 includes i == j
     print("✓ Test passed: Exact mode on small system")
 
 
@@ -73,7 +73,7 @@ def test_auto_exact_mode():
     c1, c2 = trotter_error_estimator_fast(terms, 60, mode='monte_carlo', auto_exact=True)
 
     assert abs(c1 - 1.0) < 1e-10, f"C1: expected 1.0, got {c1}"
-    assert abs(c2 - 0.5) < 1e-10, f"C2: expected 0.5, got {c2}"  # was 1/6; C21 = 4 now counts i == j
+    assert abs(c2 - 0.5) < 1e-10, f"C2: expected 0.5, got {c2}"  # C21 = 4 includes i == j
     print("✓ Test passed: Auto-exact mode")
 
 
@@ -237,7 +237,7 @@ if __name__ == "__main__":
     print()
 
     print("Mode Selection:")
-    test_backward_compatibility()
+    test_default_parameters()
     test_explicit_monte_carlo()
     test_exact_mode_small_system()
     test_auto_exact_mode()

@@ -231,27 +231,22 @@ supports
     energy window (phases would wrap inside the window).
   - `energy_error`: The maximum error allowed from the Trotterization process.  If not provided,
     the script will generate an error.
-  - `error_scale`: This option is deprecated.
+  - `error_scale`: (Obsolete) It scaled the Trotter error coefficients, based on a misreading of
+    the paper.  `1.0` is still accepted but logs a warning; any other value raises an error.
   - The evolution time is not scaled by any factor: `t = 2 pi / (Ehi - Elo)` maps the QPE energy
     window onto exactly one phase turn.  The window is the spectrum bounds widened on each side by
     `unitary.energy_error + algorithm.energy_error` (the Trotter-induced eigenvalue shift plus the
     QPE estimate error; unset values count as 0), then rounded up to `2^P0 * algorithm.energy_error`
-    when that is set.  (The former `phase_scale_factor` option has been removed.)
-  - `trotter_implementation`: (Optional) Choose between two Trotter implementations:
-    - `"flattened"` (default, recommended): Flattened QHAT implementation with flat expansion and
-      optional term combining. Term combining reduces operation count (benefit varies by
-      Hamiltonian).  Evolves each Hamiltonian term with the bloq from its
-      `generate_evolution_operator`, so the terms can be of different types.  This implementation
-      has comprehensive test coverage and is recommended for all use cases.
-    - `"original"` (**deprecated**; will be removed in a future release): Original QHAT
-      implementation with nested bloq structure (RampedTrotterizedUnitary → RampedTrotterStep →
-      TrotterRamp), superseded by `"flattened"`. Selecting it logs a deprecation warning. To
-      reproduce its gate counts, use `"flattened"` with `trotter_combine_terms=False`.
-  - `trotter_combine_terms`: (Optional, only for `trotter_implementation="flattened"`)
+    when that is set.
+  - `trotter_implementation`: (Obsolete) The only implementation is the flattened Trotterization,
+    which evolves each Hamiltonian term with the bloq from its `generate_evolution_operator`, so
+    the terms can be of different types.  `"flattened"` is still accepted but logs a warning;
+    any other value (including the removed `"original"`) raises an error.
+  - `trotter_combine_terms`: (Optional)
     - `True` (default): Combine adjacent identical Pauli string terms for efficiency. The reduction
       in operation count varies depending on the Hamiltonian structure.
-    - `False`: Keep all terms separate. Useful for comparing results with the original
-      implementation. When disabled, produces the same gate counts as the original implementation.
+    - `False`: Keep all terms separate.  Gives the same gate counts as the removed original
+      implementation.
   - `trotter_order`: (Optional) Explicitly specify which Trotter order to use:
     - `None` (default): Automatically select between first-order and second-order based on
       cost-effectiveness
@@ -357,8 +352,6 @@ discussed below.
   and `Clifford_count_unconverted`, and the converted `T_count` and `Clifford_count`. Set
   `analysis.rotation_gate_precision` (per rotation; default 1e-10) or
   `analysis.algorithm_precision` (total, divided by the number of rotations), not both.
-- **Cirq Resource Estimation**: Setting `analysis.resource_estimator` to "Cirq" is available but
-  deprecated and may not work correctly.
 
 #### Matrix and Eigendecomposition Output
 

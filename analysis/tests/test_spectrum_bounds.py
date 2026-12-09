@@ -23,8 +23,9 @@ def random_pauli_terms(rng, num_qubits, num_terms, with_identity=True):
     return terms
 
 
-def old_pauli_bounds(hamiltonian):
-    """The bound computed before terms reported their spectral data: [c - K, c + K]."""
+def pauli_one_norm_bounds(hamiltonian):
+    """[c - K, c + K] from the Pauli strings: c the identity coefficient, K the sum of the other
+    |coefficients|."""
     pauli_sum = {p.to_sparse(): c for p, c in hamiltonian.to_pauli_strings().items()}
     shift = pauli_sum.get((), 0.0)
     dE = sum(abs(c) for c in pauli_sum.values()) - abs(shift)
@@ -39,11 +40,11 @@ def assert_encloses_spectrum(hamiltonian, bounds):
 
 class TestPauliOnly:
     @pytest.mark.parametrize("seed", range(10))
-    def test_matches_previous_result_and_encloses_spectrum(self, seed):
+    def test_matches_pauli_one_norm_bounds_and_encloses_spectrum(self, seed):
         rng = np.random.default_rng(seed)
         H = Hamiltonian(random_pauli_terms(rng, 3, 8, with_identity=seed % 2 == 0), 3)
         bounds = H.compute_spectrum_bounds()
-        np.testing.assert_allclose(bounds, old_pauli_bounds(H), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(bounds, pauli_one_norm_bounds(H), rtol=1e-12, atol=1e-12)
         assert_encloses_spectrum(H, bounds)
 
     def test_duplicate_strings_are_merged_before_summing(self):

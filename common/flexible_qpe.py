@@ -3,7 +3,7 @@ Quantum phase estimation with a pluggable window state, unitary, and inverse QFT
 
 `FlexibleQPE` is modeled on Qualtran's `TextbookQPE`. Its fields (the unitary, the phase-register
 size, then phase-register components that default to textbook QPE) follow Qualtran 0.4.0, except
-that `m_bits` and `ctrl_state_prep` are renamed `num_ancilla_qubits` and `ancilla_prep`, and
+that its `num_ancilla_qubits` and `ancilla_prep` are Qualtran's `m_bits` and `ctrl_state_prep`, and
 `ancilla_prep` is a window state, as in newer Qualtran releases. Its registers are `qpe_reg` plus
 the unitary's registers. It differs from Qualtran 0.4.0's `TextbookQPE` in that it:
 

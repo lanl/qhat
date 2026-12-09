@@ -138,8 +138,23 @@ class UnitaryConfiguration(ConfigurationBase):
         self.timestep = kwargs.get("timestep", None)
         # TODO: Pass in a single energy error somewhere, split into Trotter and phase errors.
         self.energy_error = kwargs.get("energy_error", None)
-        self.error_scale = kwargs.get("error_scale", 1.0)
-        self.trotter_implementation = kwargs.get("trotter_implementation", "flattened")
+        # Obsolete: it scaled the Trotter error coefficients, based on a misreading of the
+        # paper, so only 1.0 (no scaling) is accepted (with a warning, logged by
+        # `encode_ramped_trotter`); `None` means unset
+        self.error_scale = kwargs.get("error_scale", None)
+        if self.error_scale is not None and self.error_scale != 1:
+            raise ValueError(
+                f"error_scale = {self.error_scale} is not supported: the option was removed "
+                "because it was based on a misreading of the paper.  Remove it to use the "
+                "unscaled Trotter error coefficients.")
+        # Obsolete: "original" was removed, so "flattened" is the only value accepted (with a
+        # warning, logged by `encode_ramped_trotter`); `None` means unset
+        self.trotter_implementation = kwargs.get("trotter_implementation", None)
+        if self.trotter_implementation not in (None, "flattened"):
+            raise ValueError(
+                f"trotter_implementation = \"{self.trotter_implementation}\" is not supported: "
+                "the \"original\" implementation was removed and the option is obsolete.  To "
+                "reproduce the original gate counts, use trotter_combine_terms = False.")
         self.trotter_combine_terms = kwargs.get("trotter_combine_terms", True)
         self.ordering_method = kwargs.get("ordering_method", None)
         self.trotter_order = kwargs.get("trotter_order", None)
@@ -239,11 +254,11 @@ class AlgorithmConfiguration(ConfigurationBase):
 class AnalysisConfiguration(ConfigurationBase):
     def __init__(self):
         # Internal (not user-facing) options ______________________________________________________
-        # New flexible output API
+        # Operator output requests, added by `save_operator_to_file`
         self._operator_output_requests = []
         # External (user-facing) options __________________________________________________________
         # Do resource estimation (e.g., qubit and gate counts)
-        # Can be a string ('pyliqtr', 'qualtran', 'cirq') or list (['pyliqtr', 'qualtran'])
+        # Can be a string ('pyliqtr', 'qualtran') or list (['pyliqtr', 'qualtran'])
         self.resource_estimator = None
         # Precision for converting rotations to T gates; set at most one (see convert_rotations)
         # -- rotation_gate_precision: for each rotation (default 1e-10)

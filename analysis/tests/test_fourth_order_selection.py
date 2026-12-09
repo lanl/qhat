@@ -25,11 +25,9 @@ def create_config(energy_error, explicit_order=None):
     """Helper to create UnitaryConfiguration."""
     config = UnitaryConfiguration()
     config.method = 'ramped trotter'
-    config.trotter_implementation = 'flattened'
     config.trotter_combine_terms = True
     config.timestep = 1.0
     config.energy_error = energy_error
-    config.error_scale = 1.0
     config.ordering_method = None  # Use None to preserve input order
     config.error_coeff_mode = 'monte_carlo'
     config.error_coeff_auto_exact = False
@@ -66,58 +64,43 @@ def test_explicit_fourth_order_request(simple_hamiltonian):
     assert result is not None
 
 
-def test_original_implementation_is_deprecated(simple_hamiltonian, caplog):
-    config = create_config(energy_error=1e-2)
-    config.trotter_implementation = 'original'
-    with pytest.warns(DeprecationWarning):
-        encode_ramped_trotter(config, simple_hamiltonian, tevol_hbar=1.0)
-    assert "trotter_implementation='original' is deprecated" in caplog.text
-
-
 # -------------------------------------------------------------------------------------------------
-# "original" with a controlled algorithm (plan D5)
+# The obsolete `trotter_implementation` option
 # -------------------------------------------------------------------------------------------------
 
-CONTROLLED_METHODS = ["QPE: QHAT flexible", "QPE: qualtran textbook", "QPE: qualtran qubitization",
-                      "QPE: pyLIQTR qubitized", "controlled time evolution",
-                      "Controlled Time Evolution"]
+def obsolete_warnings(monkeypatch, config, hamiltonian, option="trotter_implementation"):
+    """Encode `config` and return the warnings about `option` (caplog misses them, so record the
+    module logger's warnings directly)."""
+    from qhat.analysis import unitary
+    warnings = []
+    monkeypatch.setattr(unitary.logger, "warning", warnings.append)
+    encode_ramped_trotter(config, hamiltonian, tevol_hbar=0.7)
+    return [w for w in warnings if option in w]
 
 
-def algorithm_config(method):
-    from qhat.analysis.config_types import AlgorithmConfiguration
-    config = AlgorithmConfiguration()
-    config.method = method
-    return config
-
-
-@pytest.mark.parametrize("method", CONTROLLED_METHODS)
-def test_original_with_controlled_algorithm_raises(method):
-    from qhat.analysis.algorithm import check_unitary_supports_algorithm
-    config = create_config(energy_error=1e-2)
-    config.trotter_implementation = 'original'
-    with pytest.raises(ValueError, match='trotter_implementation = "flattened"'):
-        check_unitary_supports_algorithm(config, algorithm_config(method))
-
-
-@pytest.mark.parametrize("implementation, method", [
-    ('original', "time evolution"),
-    *[('flattened', method) for method in CONTROLLED_METHODS + ["time evolution"]]])
-def test_allowed_combinations_do_not_raise(implementation, method):
-    from qhat.analysis.algorithm import check_unitary_supports_algorithm
-    config = create_config(energy_error=1e-2)
-    config.trotter_implementation = implementation
-    check_unitary_supports_algorithm(config, algorithm_config(method))
-
-
-def test_original_check_ignores_other_unitaries():
-    from qhat.analysis.algorithm import check_unitary_supports_algorithm
+def test_flattened_implementation_is_obsolete(simple_hamiltonian, monkeypatch):
     config = UnitaryConfiguration()
-    config.encode_pauli_lcu(energy_error=1e-3)
-    check_unitary_supports_algorithm(config, algorithm_config("QPE: qualtran qubitization"))
+    config.encode_ramped_trotter(energy_error=1e-2, ordering_method=None,
+                                 trotter_implementation="flattened")
+    warnings = obsolete_warnings(monkeypatch, config, simple_hamiltonian)
+    assert len(warnings) == 1 and "obsolete" in warnings[0]
 
 
-def test_driver_rejects_original_with_qpe(monkeypatch, tmp_path):
-    """The driver checks before loading the Hamiltonian (the file named here doesn't exist)."""
+def test_unset_implementation_does_not_warn(simple_hamiltonian, monkeypatch):
+    config = UnitaryConfiguration()
+    config.encode_ramped_trotter(energy_error=1e-2, ordering_method=None)
+    assert obsolete_warnings(monkeypatch, config, simple_hamiltonian) == []
+
+
+@pytest.mark.parametrize("implementation", ["original", "Flattened", "other"])
+def test_other_implementations_raise(implementation):
+    config = UnitaryConfiguration()
+    with pytest.raises(ValueError, match="trotter_combine_terms = False"):
+        config.encode_ramped_trotter(energy_error=1e-2, trotter_implementation=implementation)
+
+
+def test_driver_rejects_original(monkeypatch, tmp_path):
+    """The config file raises before the Hamiltonian loads (the file named here doesn't exist)."""
     import sys
     from qhat.analysis import driver
     config_file = tmp_path / "config.py"
@@ -128,5 +111,32 @@ def test_driver_rejects_original_with_qpe(monkeypatch, tmp_path):
         'algorithm.method = "QPE: QHAT flexible"\n'
         'algorithm.num_phase_qubits = 3\n')
     monkeypatch.setattr(sys, 'argv', ['driver.py', str(config_file)])
-    with pytest.raises(ValueError, match='trotter_implementation = "flattened"'):
+    with pytest.raises(ValueError, match="\"original\" implementation was removed"):
         driver.run()
+
+
+# -------------------------------------------------------------------------------------------------
+# The obsolete `error_scale` option
+# -------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("error_scale", [1.0, 1])
+def test_unit_error_scale_is_obsolete(simple_hamiltonian, monkeypatch, error_scale):
+    config = UnitaryConfiguration()
+    config.encode_ramped_trotter(energy_error=1e-2, ordering_method=None,
+                                 error_scale=error_scale)
+    warnings = obsolete_warnings(monkeypatch, config, simple_hamiltonian, "error_scale")
+    assert len(warnings) == 1 and "obsolete" in warnings[0]
+
+
+def test_unset_error_scale_does_not_warn(simple_hamiltonian, monkeypatch):
+    config = UnitaryConfiguration()
+    config.encode_ramped_trotter(energy_error=1e-2, ordering_method=None)
+    assert obsolete_warnings(monkeypatch, config, simple_hamiltonian, "error_scale") == []
+    assert "error_scale" not in config._generate_TOML_table()
+
+
+@pytest.mark.parametrize("error_scale", [0.5, 2.0, 0])
+def test_other_error_scales_raise(error_scale):
+    config = UnitaryConfiguration()
+    with pytest.raises(ValueError, match="misreading of the paper"):
+        config.encode_ramped_trotter(energy_error=1e-2, error_scale=error_scale)

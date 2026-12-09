@@ -1,11 +1,8 @@
 """
-Test suite for the alternation reset bug fix.
+Tests that the ramp direction alternation resets at the start of each Trotter step.
 
-This test suite specifically verifies that the ramp direction alternation
-resets at the start of each Trotter step, allowing pattern detection to work
-correctly for methods with odd numbers of coefficients.
-
-See ALTERNATION_BUG_SUMMARY.md for details.
+Each step starts with an ascending ramp, so every step has the same pattern, even for methods
+with an odd number of coefficients; the structured tensor contraction relies on that pattern.
 """
 
 import pytest
@@ -46,12 +43,12 @@ def expand_ramped_trotterization(
     return trotter.expanded_sequence
 
 
-class TestAlternationReset:
+class TestRampDirectionReset:
     """Test that alternation direction resets at each Trotter step."""
 
     def test_first_order_two_steps_pattern_matches(self):
         """Test first-order (C=1, odd) with 2 steps produces repeating pattern."""
-        # First-order has 1 coefficient - odd, so was affected by bug
+        # First-order has 1 coefficient - odd, so the reset matters
         result = expand_ramped_trotterization(3, [1.0], 2)
 
         # Both steps should follow same pattern: ascending (0,1,2)
@@ -64,7 +61,7 @@ class TestAlternationReset:
 
     def test_first_order_multiple_steps_consistent(self):
         """Test first-order with many steps produces consistent repeating pattern."""
-        # With the fix, every step should start with ascending=True
+        # Every step should start with ascending=True
         result = expand_ramped_trotterization(2, [1.0], 5, combine_terms=False)
 
         # Without combining, we should see the raw pattern
@@ -79,14 +76,14 @@ class TestAlternationReset:
 
     def test_ruth_1983_two_steps_pattern_matches(self):
         """Test Ruth 1983 (C=5, odd) with 2 steps produces repeating pattern."""
-        # Ruth 1983 has 5 coefficients - odd, so was affected by bug
+        # Ruth 1983 has 5 coefficients - odd, so the reset matters
         ruth_coeffs = get_trotterization_coefficients("ruth 1983")
         assert len(ruth_coeffs) == 5, "Ruth 1983 should have 5 coefficients"
 
         # Test with 2 terms, 2 steps, no combining to see raw pattern
         result = expand_ramped_trotterization(2, ruth_coeffs, 2, combine_terms=False)
 
-        # With the fix, each step should have same pattern:
+        # Each step should have the same pattern:
         # Ramp 1 (asc): 0, 1
         # Ramp 2 (desc): 1, 0
         # Ramp 3 (asc): 0, 1
@@ -99,7 +96,7 @@ class TestAlternationReset:
         # Step 2 (10 operations: 5 ramps × 2 terms/ramp)
         step2_pattern = [(idx, coeff) for idx, coeff in result[10:20]]
 
-        # With the fix, patterns should match
+        # The patterns should match
         # Extract just indices to check alternation pattern
         step1_indices = [idx for idx, _ in step1_pattern]
         step2_indices = [idx for idx, _ in step2_pattern]
@@ -126,9 +123,9 @@ class TestAlternationReset:
         assert step2_indices == expected_indices, "Step 2 mismatch"
         assert step3_indices == expected_indices, "Step 3 mismatch"
 
-    def test_second_order_still_works(self):
-        """Test that even-C methods (second-order, C=2) still work correctly."""
-        # Second-order has 2 coefficients - even, so wasn't affected by bug
+    def test_second_order_works(self):
+        """Test that even-C methods (second-order, C=2) work correctly."""
+        # Second-order has 2 coefficients - even, so the reset makes no difference
         # But we need to make sure we didn't break it
         result = expand_ramped_trotterization(3, [0.5, 0.5], 2)
 
@@ -139,8 +136,8 @@ class TestAlternationReset:
         expected = [(0, 0.5), (1, 0.5), (2, 1.0), (1, 0.5), (0, 1.0), (1, 0.5), (2, 1.0), (1, 0.5), (0, 0.5)]
         assert result == expected
 
-    def test_blanes_moan_4th_still_works(self):
-        """Test that Blanes-Moan 4th (C=12, even) still works correctly."""
+    def test_blanes_moan_4th_works(self):
+        """Test that Blanes-Moan 4th (C=12, even) works correctly."""
         # Blanes-Moan has 12 coefficients - even, so wasn't affected
         bm4_coeffs = get_trotterization_coefficients("bm4")
         assert len(bm4_coeffs) == 12, "Blanes-Moan 4th should have 12 coefficients"
@@ -240,15 +237,12 @@ class TestAlternationReset:
             f"Unexpected number of operations: {num_ops} (expected ~{expected_approx})"
 
 
-class TestAlternationBugRegression:
-    """Regression tests to ensure the bug doesn't return."""
+class TestManySteps:
+    """The pattern keeps repeating over many steps."""
 
-    def test_bug_scenario_ruth_1983_1000_steps(self):
+    def test_ruth_1983_many_steps(self):
         """
-        Test the exact scenario from the bug report:
-        Ruth 1983 with N=1000 steps.
-
-        This should now produce a repeating pattern.
+        Ruth 1983 (odd C) over many steps produces a repeating pattern.
         """
         ruth_coeffs = get_trotterization_coefficients("ruth 1983")
 
@@ -267,13 +261,11 @@ class TestAlternationBugRegression:
         step2_indices = [idx for idx, _ in step2]
 
         assert step1_indices == step2_indices, \
-            "Ruth 1983 steps have different patterns - bug has returned!"
+            "Ruth 1983 steps have different patterns"
 
-    def test_bug_scenario_first_order_large_steps(self):
+    def test_first_order_many_steps(self):
         """
-        Test first-order with large number of steps.
-
-        Previously would alternate between steps, now should be consistent.
+        First-order over many steps: every step is ascending.
         """
         result = expand_ramped_trotterization(3, [1.0], 100, combine_terms=False)
 
@@ -282,7 +274,7 @@ class TestAlternationBugRegression:
             step_indices = [idx for idx, _ in result[step*3:(step+1)*3]]
             expected = [0, 1, 2]  # Always ascending
             assert step_indices == expected, \
-                f"Step {step} has wrong pattern - bug has returned!"
+                f"Step {step} has wrong pattern"
 
     def test_symmetry_preserved(self):
         """Test that symmetric methods produce symmetric patterns."""

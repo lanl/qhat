@@ -7,7 +7,7 @@ general.file_format = "default"                   # Default Pauli string style (
 
 # Output directory - keeps all generated files organized
 # Override with: -p output_directory=custom_dir
-# Defaults to current directory (old behavior)
+# Defaults to the current directory
 general.output_directory = params.get("output_directory", "")
 
 # Cache directory - where to look for reusable intermediate files (ham1, ham2)

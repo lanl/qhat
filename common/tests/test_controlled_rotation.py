@@ -1,4 +1,4 @@
-"""The "ancilla" controlled-rotation method, option (c) of plan T10.
+"""The "ancilla" controlled-rotation method.
 
 Each controlled rotation ANDs the control and the parity qubit into an ancilla, rotates it and
 un-ANDs, leaving a phase on the control. A parent bloq applies the sum of its terms' phases once.

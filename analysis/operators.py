@@ -10,8 +10,8 @@ determines each energy modulo 2 pi / t, so the conversion picks the one inside a
 width centered on `energy_center`.  For example, with t = 1 and energy_center = 10, the phase
 exp(-i 10.5) converts to 10.5, not 10.5 - 2 pi.
 
-Phase 2 scope: Dense matrices and eigendecompositions only.
-Phase 3 scope: Matrix-free operators (LinearOperator).
+Supports dense matrices and eigendecompositions only; matrix-free operators (LinearOperator) are
+not yet supported.
 """
 
 import numpy as np
@@ -37,8 +37,8 @@ class OperatorRepresentation:
     Internal storage: Stores original data and caches converted forms.
     Converts lazily on demand and caches results for efficiency.
 
-    Phase 2 scope: Dense matrices and eigendecompositions only.
-    Phase 3 scope: Matrix-free operators (LinearOperator).
+    Supports dense matrices and eigendecompositions only; matrix-free operators (LinearOperator)
+    are not yet supported.
 
     Examples
     --------

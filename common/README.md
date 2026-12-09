@@ -39,15 +39,9 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - Validates that all terms pairwise commute
   - Comprehensively tested
 
-- **`dense_pauli_exp.py`**: Lower-level implementation using DensePauliString and
-  DensePauliExponential. Provides helper functions for working with Cirq gates and Qualtran bloqs.
-  - Used by the original Trotter implementation
-  - Contains utility functions for register manipulation
-  - ⚠️ **Minimal test coverage** (only example scripts, not proper unit tests)
-
 ## Trotterization
 
-### Modern Implementation (Recommended)
+### Trotterization Bloq
 
 - **`trotter_flattened.py`**: Flattened QHAT implementation of Trotterization with ramped coefficients.
   Supports first through eighth-order methods. Features:
@@ -58,7 +52,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - Requires every term to be Hermitian (`is_hermitian()`), so that each term's time evolution is
     unitary; it raises `ValueError` otherwise
   - **Comprehensively tested**
-  - **Recommended for all use cases**
 
 ### Hamiltonian Terms
 
@@ -71,15 +64,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   `spectral_midpoint()`, `spectral_half_width()`).  A term stores them when built unless its
   constructor is given `with_spectral_data=False`, in which case they are computed on demand.  The
   midpoint and half-width are undefined for a non-Hermitian term and raise `ValueError`.
-
-### Original Implementation (Deprecated)
-
-- **`trotter_original.py`**: ⚠️ **Deprecated; superseded by `trotter_flattened.py` and will be
-  removed in a future release.** Original QHAT implementation with nested bloq structure
-  (RampedTrotterizedUnitary → RampedTrotterStep → TrotterRamp). `build_ramped_trotterized_unitary`
-  emits a `DeprecationWarning`. To migrate, import `build_ramped_trotterized_unitary` from
-  `trotter_flattened` instead (same positional arguments; pass `combine_terms=False` to reproduce
-  the original gate counts).
 
 ## Randomized Product Formulas (qDRIFT)
 
@@ -145,14 +129,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - Calculates required qubits per bosonic state based on maximum boson occupancy
   - Includes utility functions for Pauli string to matrix conversion
 
-## Quantum Phase Estimation
-
-- **`QPE_Kitaev.py`**: Implementation of Kitaev's "standard" quantum phase estimation algorithm.
-  - Based on Kitaev's original algorithm from arXiv:quant-ph/9511026
-  - Builds QPE algorithm using Hadamard gates, controlled unitaries, and inverse QFT
-  - ⚠️ **Note:** May be superseded by Qualtran's TextbookQPE and other QPE implementations
-  - Currently used for educational/exploratory purposes
-
 ## Utilities
 
 - **`pauli_utils.py`**: Shared Pauli string utility functions used by both source and test code:
@@ -161,16 +137,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - `pauli_string_to_matrix()`: Converts Pauli string to full matrix
   - `analytical_evolution()`: Computes analytical time evolution for validation
   - Used across multiple modules to ensure consistent validation and testing
-
-## Example/Development Files
-
-These files are examples or development test scripts, not production code:
-
-- **`tests/test_dps.py`**: Example/test script for DensePauliString and DensePauliExponential
-- **`tests/test_trotter_resources.py`**: Example/test script for the flattened Trotter implementation
-
-⚠️ **Note:** These are not proper unit tests: they run as part of the test suite but make no
-assertions, so they only check that the code runs without raising an exception.
 
 ## Testing
 
@@ -201,15 +167,6 @@ pytest common/tests/test_partial_randomization.py -v                 # 40 tests
 | `rte.py` | ✅ 37 tests | Recommended |
 | `rpe.py` | ✅ 33 tests | Recommended |
 | `partial_randomization.py` | ✅ 40 tests | Recommended |
-| `trotter_original.py` | ⚠️ Minimal | Deprecated |
-| `dense_pauli_exp.py` | ⚠️ Minimal | Used by legacy code |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |
 | `bosons_binary.py` | ⚠️ None | Production use |
-| `QPE_Kitaev.py` | ⚠️ None | Exploratory |
 | `pauli_utils.py` | N/A | Utility |
-
-## Documentation
-
-For detailed documentation on Trotterization:
-- Quick guide: [`../TROTTER_IMPLEMENTATION.md`](../TROTTER_IMPLEMENTATION.md)
-- Comprehensive guide: [`TROTTERIZATION.md`](TROTTERIZATION.md)

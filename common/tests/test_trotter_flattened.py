@@ -957,15 +957,14 @@ class TestConvenienceConstructors:
 
 
 # ==================================================================================
-# Test: Backward compatibility
+# Test: build_ramped_trotterized_unitary
 # ==================================================================================
 
-class TestBackwardCompatibility:
-    """Test backward compatibility with old trotter.py interface."""
+class TestBuildRampedTrotterizedUnitary:
+    """Test the positional-argument builder used by analysis/unitary.py."""
 
     def test_build_ramped_trotterized_unitary_interface(self):
-        """Test the old interface function exists and works."""
-        # Old interface: build_ramped_trotterized_unitary(pauli_strings, method, timestep, numsteps)
+        """Test the builder with (terms, method, timestep, numsteps)."""
         bloq = build_ramped_trotterized_unitary(
             _terms([("X", 1.0), ("Y", 1.0)]),
             "second order",
@@ -978,7 +977,7 @@ class TestBackwardCompatibility:
         assert bloq.coefficients == (0.5, 0.5)
 
     def test_build_with_integer_method(self):
-        """Test old interface with integer method."""
+        """Test the builder with an integer method."""
         bloq = build_ramped_trotterized_unitary(
             _terms([("X", 1.0), ("Y", 1.0)]),
             2,  # Integer for second-order
@@ -988,7 +987,7 @@ class TestBackwardCompatibility:
         assert bloq.coefficients == (0.5, 0.5)
 
     def test_build_with_generator(self):
-        """Test old interface with generator input (as from analysis Hamiltonian)."""
+        """Test the builder with generator input (as from analysis Hamiltonian)."""
         # Simulate an iterable of terms that is not a list or tuple
         def pauli_generator():
             yield SinglePauliTerm("XY", 0.5)
@@ -1004,7 +1003,7 @@ class TestBackwardCompatibility:
         assert bloq.num_terms == 3
         assert bloq.num_steps == 5
 
-    def test_backward_compatible_with_analysis_usage(self):
+    def test_analysis_usage(self):
         """Test the exact usage pattern from analysis/unitary.py."""
         # This simulates the call to build_ramped_trotterized_unitary in encode_ramped_trotter
         # (analysis/unitary.py)
@@ -1028,18 +1027,16 @@ class TestBackwardCompatibility:
         tc = t_complexity(bloq)
         assert tc.rotations > 0
 
-    def test_equivalence_old_and_new_interface(self):
-        """Test that old and new interfaces produce identical results."""
+    def test_matches_from_method(self):
+        """Test that the builder and Trotterization.from_method produce identical results."""
         terms = [("X", 1.0), ("Y", 1.0)]
         method = "second order"
         time = 1.0
         num_steps = 5
 
-        # Old interface
-        bloq_old = build_ramped_trotterized_unitary(_terms(terms), method, time, num_steps)
+        bloq_built = build_ramped_trotterized_unitary(_terms(terms), method, time, num_steps)
 
-        # New interface
-        bloq_new = Trotterization.from_method(
+        bloq_from_method = Trotterization.from_method(
             hamiltonian_terms=_terms(terms),
             method=method,
             time=time,
@@ -1047,20 +1044,20 @@ class TestBackwardCompatibility:
         )
 
         # Should produce identical expanded sequences
-        assert bloq_old.expanded_sequence == bloq_new.expanded_sequence
+        assert bloq_built.expanded_sequence == bloq_from_method.expanded_sequence
 
         # Should produce identical unitaries
-        U_old = bloq_old.tensor_contract()
-        U_new = bloq_new.tensor_contract()
-        assert np.allclose(U_old, U_new)
+        U_built = bloq_built.tensor_contract()
+        U_from_method = bloq_from_method.tensor_contract()
+        assert np.allclose(U_built, U_from_method)
 
 
 # ==================================================================================
-# Test: New Ostmeyer 2023 methods
+# Test: Methods from Ostmeyer 2023
 # ==================================================================================
 
 class TestOstmeyerMethods:
-    """Test the newly implemented methods from Ostmeyer 2023 paper."""
+    """Test the methods from the Ostmeyer 2023 paper."""
 
     def test_blanes_moan_fourth_instantiation(self):
         """Test that Blanes & Moan fourth-order method can be instantiated."""
@@ -1219,8 +1216,8 @@ class TestOstmeyerMethods:
         # Sixth-order should be more accurate
         assert error6 < error4
 
-    def test_new_methods_resource_estimation(self):
-        """Test that resource estimation works for all new methods."""
+    def test_ostmeyer_methods_resource_estimation(self):
+        """Test that resource estimation works for all Ostmeyer methods."""
         terms = [("XY", 0.5), ("YZ", 0.3)]
         time = 1.0
         num_steps = 10
@@ -1315,10 +1312,9 @@ class TestTensorContractionMethods:
 
     @pytest.mark.parametrize("num_steps", [1, 2, 3])
     def test_structured_works_for_small_num_steps(self, num_steps):
-        """Test that structured method now works for num_steps = 1, 2, 3 (after Option 1+2)."""
+        """Test that the structured method works for num_steps = 1, 2, 3."""
         pauli_terms = [('X', 1.0), ('Z', 0.5)]
 
-        # This should not raise an error anymore
         trotter = Trotterization.from_method(
             hamiltonian_terms=_terms(pauli_terms),
             method='second order',
@@ -1763,7 +1759,7 @@ class TestAdjointFlag:
     PAULI_TERMS = [("XZ", 0.5), ("ZI", 0.3), ("YX", 0.2)]
 
     def test_terms_do_not_commute(self):
-        """With commuting terms, negating time would pass every matrix test here (F12)."""
+        """With commuting terms, negating time would pass every matrix test here."""
         from qhat.common.commuting_pauli_string_evolution import all_commute
         for terms in (TestAdjoint.PAULI_TERMS, self.PAULI_TERMS, TestNegativePower.PAULI_TERMS):
             assert not all_commute([p for p, _ in terms])
@@ -1787,7 +1783,7 @@ class TestAdjointFlag:
         assert trotter.adjoint() != trotter
 
     def test_adjoint_and_negative_time_are_distinct(self):
-        """D7a: analytically equal for a symmetric method, but deliberately not the same object."""
+        """Analytically equal for a symmetric method, but deliberately not the same object."""
         trotter = self.make("second order")
         negated = attrs.evolve(trotter, time=-trotter.time)
         assert trotter.adjoint() != negated
@@ -1843,7 +1839,7 @@ class TestNegativePower:
         np.testing.assert_allclose((trotter.adjoint() ** 3).tensor_contract(), expected, atol=1e-10)
 
     def test_cirq_pow_reaches_negative_power(self):
-        """F8: cirq.pow dispatches to our __pow__."""
+        """cirq.pow dispatches to our __pow__."""
         import cirq
         trotter = self.make()
         assert cirq.pow(trotter, -2) == trotter ** -2
@@ -2016,7 +2012,7 @@ class TestControlled:
 
     @pytest.mark.parametrize("ctrl_value", [1, 0])
     def test_one_qubit_trotter(self, ctrl_value):
-        """F7: the controlled 1-qubit Trotter used to crash in Qualtran's Controlled."""
+        """A controlled 1-qubit Trotterization gives the block matrix of the reference."""
         terms = [("X", 0.5), ("Z", 0.3)]
         trotter = self.make("fourth order", terms=terms)
         controlled = trotter.controlled(CtrlSpec(cvs=ctrl_value))
@@ -2067,7 +2063,7 @@ class TestControlled:
         assert qubits == 4
 
     def test_pyliqtr_controlled_cost_is_twice_uncontrolled(self):
-        """D10: each controlled term synthesizes 2 rotations; no all-identity term here."""
+        """Each controlled term synthesizes 2 rotations; no all-identity term here."""
         from qhat.analysis.resource_estimation import estimate_resources
         trotter = self.make("fourth order", terms=self.PAULI_TERMS[:3])
         u = estimate_resources("pyliqtr", trotter)["pyliqtr"]
@@ -2077,7 +2073,7 @@ class TestControlled:
 
 
 class TestCallGraph:
-    """`build_call_graph` gives the decomposition's callees without building it (plan T7)."""
+    """`build_call_graph` gives the decomposition's callees without building it."""
 
     PAULI_TERMS = [("XZI", 0.5), ("ZIY", 0.3), ("YXX", -0.2), ("III", 0.4)]
 
@@ -2166,7 +2162,8 @@ class TestCallGraph:
         assert gates.and_bloq == gates.measurement == len(trotter.ctrl_values) - 1
 
     def test_large_step_count_is_fast(self):
-        """5,000 steps: the default call graph took about 13 s for U and 4 min for QPE (T7)."""
+        """5,000 steps in under 5 s (building the decomposition takes about 13 s for U and 4 min
+        for QPE)."""
         import time as timer
         from qualtran.resource_counting import get_bloq_call_graph, get_cost_value, QECGatesCost
         from qhat.common.flexible_qpe import FlexibleQPE

@@ -17,7 +17,7 @@ DEFAULT_ROTATION_GATE_PRECISION = 1e-10    # pyLIQTR's default
 def convert_rotations(t_count, clifford_count, rotations,
                       rotation_gate_precision=None, algorithm_precision=None) -> dict:
     """
-    Convert the total rotation count to T and Clifford gates, once, at the end (plan D11).
+    Convert the total rotation count to T and Clifford gates, once, at the end.
 
     Each rotation costs the same number of T gates, from pyLIQTR's fit
     `3.02 log2(1/precision) + 0.77` (with its seeded random offset), plus 2 Cliffords per T and one
@@ -63,11 +63,6 @@ def convert_rotations(t_count, clifford_count, rotations,
 
 # -------------------------------------------------------------------------------------------------
 
-def resource_estimation_cirq(algorithm) -> dict:
-    raise NotImplementedError
-
-# -------------------------------------------------------------------------------------------------
-
 def resource_estimation_pyliqtr(algorithm, rotation_gate_precision=None,
                                 algorithm_precision=None) -> dict:
 
@@ -78,10 +73,10 @@ def resource_estimation_pyliqtr(algorithm, rotation_gate_precision=None,
 
     resource_dict = convert_rotations(resources["T"], resources["Clifford"], resources["Rotations"],
                                       rotation_gate_precision, algorithm_precision)
-    # The qubit count is the peak in use (plan D3). pyLIQTR's LogicalQubits counts registers only.
+    # The qubit count is the peak in use. pyLIQTR's LogicalQubits counts registers only.
     try:
         qubits = get_cost_value(algorithm, QubitCount())
-    except Exception as error:    # e.g. known issue K1: "QPE: qualtran textbook"
+    except Exception as error:    # e.g. Qualtran's QubitCount fails on TextbookQPE
         if "LogicalQubits" not in resources:
             raise
         qubits = resources["LogicalQubits"]
@@ -119,7 +114,7 @@ def estimate_resources(resource_estimator, algorithm, rotation_gate_precision=No
 
     Parameters:
         resource_estimator: String or list of strings specifying estimation method(s)
-                           Valid values: 'pyliqtr', 'qualtran', 'cirq'
+                           Valid values: 'pyliqtr', 'qualtran'
         algorithm: Algorithm bloq to analyze
         rotation_gate_precision, algorithm_precision: how precisely rotations are converted to
                            T gates (see `convert_rotations`); at most one may be set
@@ -140,9 +135,6 @@ def estimate_resources(resource_estimator, algorithm, rotation_gate_precision=No
             logger.verbose(f"Estimating resources with pyLIQTR")
             results['pyliqtr'] = resource_estimation_pyliqtr(
                 algorithm, rotation_gate_precision, algorithm_precision)
-        elif estimator_normalized == "cirq":
-            logger.verbose(f"Estimating resources with Cirq")
-            results['cirq'] = resource_estimation_cirq(algorithm)
         elif estimator_normalized == "qualtran":
             logger.verbose(f"Estimating resources with Qualtran")
             results['qualtran'] = resource_estimation_qualtran(
@@ -150,7 +142,7 @@ def estimate_resources(resource_estimator, algorithm, rotation_gate_precision=No
         else:
             raise ValueError(
                 f"Invalid resource estimator method \"{estimator}\". "
-                f"Valid options: 'pyliqtr', 'qualtran', 'cirq'"
+                f"Valid options: 'pyliqtr', 'qualtran'"
             )
 
     return results

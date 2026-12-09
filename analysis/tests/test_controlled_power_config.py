@@ -1,4 +1,4 @@
-"""The `algorithm.controlled_power_method` setting (plan T11): sign-controlled QPE from the pipeline."""
+"""The `algorithm.controlled_power_method` setting: sign-controlled QPE from the pipeline."""
 
 import logging
 

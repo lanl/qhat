@@ -238,26 +238,15 @@ def encode_ramped_trotter(
         hamiltonian,
         tevol_hbar):
 
-    # Get the implementation choice from config
-    trotter_impl = config_unitary.trotter_implementation
+    if getattr(config_unitary, "trotter_implementation", None) is not None:
+        logger.warning("unitary.trotter_implementation is obsolete (\"flattened\" is the only "
+                       "implementation) and can be removed.")
 
-    # Validate the implementation choice
-    if trotter_impl not in ('original', 'flattened'):
-        raise ValueError(
-            f"Invalid trotter_implementation '{trotter_impl}'. "
-            f"Must be 'original' or 'flattened'."
-        )
-    for option in ('multi_control_method', 'controlled_rotation_method'):
-        if trotter_impl == 'original' and getattr(config_unitary, option, None):
-            raise ValueError(
-                f"{option} is only supported with trotter_implementation='flattened'.")
-    if trotter_impl == 'original':
-        logger.warning(
-            "trotter_implementation='original' is deprecated and will be removed in a future "
-            "release; use 'flattened' (the default) instead.")
+    if getattr(config_unitary, "error_scale", None) is not None:
+        logger.warning("unitary.error_scale is obsolete (the error coefficients are not scaled) "
+                       "and can be removed.")
 
-    impl_label = f"{trotter_impl} QHAT"
-    logger.verbose(f"Encoding with ramped-trotterization method from `common` ({impl_label}).")
+    logger.verbose("Encoding with ramped-trotterization method from `common`.")
 
     tevol_hbar = require_real_scalar("evolution time t/hbar", tevol_hbar)
     if tevol_hbar <= 0.0:
@@ -291,7 +280,7 @@ def encode_ramped_trotter(
         # Using fast implementation for better performance (100-150x more samples per second)
         from qhat.analysis.trotter_coefficients_fast import trotter_error_estimator_fast
 
-        # Read error coefficient computation mode from config (with backward-compatible defaults)
+        # Read error coefficient computation mode from config (with defaults for unset options)
         error_coeff_mode = getattr(config_unitary, 'error_coeff_mode', 'monte_carlo')
         error_coeff_auto_exact = getattr(config_unitary, 'error_coeff_auto_exact', False)
         error_coeff_time_limit = getattr(config_unitary, 'error_coeff_time_limit', 60)
@@ -346,8 +335,8 @@ def encode_ramped_trotter(
         logger.info(f"-- allowable fractional Trotter error = {eps_trotter}")
         # use energy_error here instead of eps_trotter, because these equations are derived in
         # terms of the absolute energy error rather than the fractional energy error
-        s1 = tevol_hbar * config_unitary.error_scale * c1 / energy_error
-        s2 = tevol_hbar * math.sqrt(config_unitary.error_scale * c2 / energy_error)
+        s1 = tevol_hbar * c1 / energy_error
+        s2 = tevol_hbar * math.sqrt(c2 / energy_error)
         logger.info(f"-- Trotter step count: s1 = {s1}, s2 = {s2}")
 
         # Cost factors: r1=1 (single ramp), r2=2 (forward+backward)
@@ -368,7 +357,7 @@ def encode_ramped_trotter(
                 # Fourth-order step count using C2-based heuristic
                 # NOTE: This is an approximation provided by Claude (not human verified) since we don't
                 #       compute the exact C4 coefficient
-                x = config_unitary.error_scale * c2 / energy_error
+                x = c2 / energy_error
                 s4 = tevol_hbar * x ** (1.0/3.0)
                 logger.warning(
                     "Fourth-order step count (s4) uses an APPROXIMATION based on C2, not an exact C4 "
@@ -428,35 +417,20 @@ def encode_ramped_trotter(
                        "SinglePauliTerm or IdentityTerm.  Unable to sort terms.  Term ordering "
                        "controls are ignored, and default order from Hamiltonian reader is used.")
 
-    # Import the appropriate implementation
-    if trotter_impl == 'flattened':
-        from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
-        # Pass combine_terms and tensor_contraction_method parameters only for flattened implementation
-        tensor_contraction_method = getattr(config_unitary, 'tensor_contraction_method', None)
-        multi_control_method = getattr(config_unitary, 'multi_control_method', None)
-        controlled_rotation_method = getattr(config_unitary, 'controlled_rotation_method', None)
-        return build_ramped_trotterized_unitary(
-                hamiltonian_terms,
-                method,
-                tevol_hbar,
-                Nsteps,
-                combine_terms=config_unitary.trotter_combine_terms,
-                tensor_contraction_method=tensor_contraction_method,
-                multi_control_method=multi_control_method or DEFAULT_MULTI_CONTROL_METHOD,
-                controlled_rotation_method=(controlled_rotation_method
-                                            or DEFAULT_CONTROLLED_ROTATION_METHOD))
-    else:  # 'original'
-        from qhat.common.trotter_original import build_ramped_trotterized_unitary
-        # Original implementation doesn't support combine_terms or tensor_contraction_method parameters
-        # This deprecated implementation still Trotterizes the identity like any other term
-        # (repeated every ramp and step) and does not factor it out.
-        return build_ramped_trotterized_unitary(
-                ((pstr.to_dense(), coeff)
-                 for term in hamiltonian_terms
-                 for pstr, coeff in term.to_pauli_strings().items()),
-                method,
-                tevol_hbar,
-                Nsteps)
+    from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
+    tensor_contraction_method = getattr(config_unitary, 'tensor_contraction_method', None)
+    multi_control_method = getattr(config_unitary, 'multi_control_method', None)
+    controlled_rotation_method = getattr(config_unitary, 'controlled_rotation_method', None)
+    return build_ramped_trotterized_unitary(
+            hamiltonian_terms,
+            method,
+            tevol_hbar,
+            Nsteps,
+            combine_terms=config_unitary.trotter_combine_terms,
+            tensor_contraction_method=tensor_contraction_method,
+            multi_control_method=multi_control_method or DEFAULT_MULTI_CONTROL_METHOD,
+            controlled_rotation_method=(controlled_rotation_method
+                                        or DEFAULT_CONTROLLED_ROTATION_METHOD))
 
 # -------------------------------------------------------------------------------------------------
 

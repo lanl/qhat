@@ -677,7 +677,7 @@ class TestOwnControlledBloq:
 
 
 class TestCallGraph:
-    """`build_call_graph` lists exactly the decomposition's term evolutions (plan T7)."""
+    """`build_call_graph` lists exactly the decomposition's term evolutions."""
 
     TERMS = (("XZI", 0.3), ("ZXI", -0.4), ("III", 0.2), ("IIZ", 0.5))
 

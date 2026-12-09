@@ -48,9 +48,8 @@ logger = logging.getLogger(__name__)
 
 # -------------------------------------------------------------------------------------------------
 
-# We define our own version of QubitizationQPE, in order to fix a bug
-# in the qualtran 0.4.0 version
-class NewQubitizationQPE(QubitizationQPE):
+# Qualtran 0.4.0's QubitizationQPE has a buggy call graph; this subclass overrides it
+class PatchedQubitizationQPE(QubitizationQPE):
     def build_call_graph(self, ssa: 'SympySymbolAllocator'):
         # Assumes self.unitary is not fast forwardable.
         M = 2**self.m_bits
@@ -218,7 +217,7 @@ def build_qpe_qualtran_qubitized(
         alpha = unitary.alpha
         P = int(math.ceil(math.log2(math.pi * alpha / (2 * dE))))
 
-    return NewQubitizationQPE(QubitizationWalkOperator(unitary._select_gate,
+    return PatchedQubitizationQPE(QubitizationWalkOperator(unitary._select_gate,
                                                        unitary._prepare_gate),
                               P)
 
@@ -308,8 +307,7 @@ def check_controlled_power_method(config_algorithm: AlgorithmConfiguration, unit
         if not hasattr(unitary, "sign_controlled"):
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" needs the flattened "
-                f"Trotterization, not {type(unitary).__name__}. Use unitary.encode_ramped_trotter "
-                "with trotter_implementation = \"flattened\".")
+                f"Trotterization, not {type(unitary).__name__}. Use unitary.encode_ramped_trotter.")
         if getattr(unitary, "controlled_rotation_method", None) == "ancilla":
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" controls no rotation, so it "
@@ -350,24 +348,10 @@ def check_algorithm_settings(config_algorithm: AlgorithmConfiguration, unitary=N
             f"algorithm.control_values asks for {len(values)} controls, which {type(unitary).__name__} "
             "doesn't support. Use the flattened Trotterization (unitary.encode_ramped_trotter).")
 
-def check_unitary_supports_algorithm(config_unitary, config_algorithm: AlgorithmConfiguration):
-    """Raise if the unitary settings can't be used with the algorithm (plan D5).
-
-    The deprecated "original" Trotter implementation has no exact or efficient controlled
-    version, so a controlled algorithm needs `trotter_implementation = "flattened"`.
-    """
-    if (config_unitary.method == "ramped trotter"
-            and getattr(config_unitary, "trotter_implementation", None) == "original"
-            and is_controlled_algorithm(config_algorithm)):
-        raise ValueError(
-            f"Algorithm method \"{config_algorithm.method}\" controls the unitary, which "
-            "trotter_implementation = \"original\" doesn't support. "
-            "Use trotter_implementation = \"flattened\" (the default).")
-
 # -------------------------------------------------------------------------------------------------
 
 def log_multi_control_method(unitary, num_controls: int):
-    """Log the multi-control method a controlled unitary uses, and the ancillas it adds (plan D1).
+    """Log the multi-control method a controlled unitary uses, and the ancillas it adds.
 
     With 0 or 1 controls the method isn't used, and the log says so. Unitaries without a
     `multi_control_method` field log nothing.
@@ -384,7 +368,7 @@ def log_multi_control_method(unitary, num_controls: int):
                 f"{ancillas} ancillas added")
 
 def log_controlled_rotation_method(unitary):
-    """Log how a controlled unitary controls its rotations, and the ancilla that adds (plan T10).
+    """Log how a controlled unitary controls its rotations, and the ancilla that adds.
 
     Unitaries without a `controlled_rotation_method` field log nothing.
     """
@@ -404,7 +388,7 @@ def uses_sign_controlled_powers(config_algorithm: AlgorithmConfiguration) -> boo
             and controlled_power_method(config_algorithm) == "sign")
 
 def log_controlled_power_method(method: str):
-    """Log how FlexibleQPE controls each U^(2^j) (plan T11)."""
+    """Log how FlexibleQPE controls each U^(2^j)."""
     if method == "sign":
         logger.info("-- controlled-power method: \"sign\" (V^dagger on |0>, V on |1>, V^2 = "
                     "U^(2^j); 1 rotation per term of V, no T), 0 ancillas added")
