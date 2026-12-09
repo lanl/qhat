@@ -130,14 +130,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - Calculates required qubits per bosonic state based on maximum boson occupancy
   - Includes utility functions for Pauli string to matrix conversion
 
-## Quantum Phase Estimation
-
-- **`QPE_Kitaev.py`**: Implementation of Kitaev's "standard" quantum phase estimation algorithm.
-  - Based on Kitaev's original algorithm from arXiv:quant-ph/9511026
-  - Builds QPE algorithm using Hadamard gates, controlled unitaries, and inverse QFT
-  - ⚠️ **Note:** May be superseded by Qualtran's TextbookQPE and other QPE implementations
-  - Currently used for educational/exploratory purposes
-
 ## Utilities
 
 - **`pauli_utils.py`**: Shared Pauli string utility functions used by both source and test code:
@@ -178,5 +170,4 @@ pytest common/tests/test_partial_randomization.py -v                 # 40 tests
 | `partial_randomization.py` | ✅ 40 tests | Recommended |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |
 | `bosons_binary.py` | ⚠️ None | Production use |
-| `QPE_Kitaev.py` | ⚠️ None | Exploratory |
 | `pauli_utils.py` | N/A | Utility |
