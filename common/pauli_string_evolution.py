@@ -42,7 +42,7 @@ class CirqSafeSGate(SGate):
     """Qualtran's `SGate`, except that S^dagger converts to Cirq as `cirq.S**-1`.
 
     Qualtran 0.4's `SGate(is_adjoint=True).as_cirq_op` returns plain `cirq.S`, so anything that
-    goes through Cirq (e.g. pyLIQTR, `BloqAsCirqGate`) would see S instead of S^dagger (notes F19).
+    goes through Cirq (e.g. pyLIQTR, `BloqAsCirqGate`) would see S instead of S^dagger.
     Everything else (tensor, 1 Clifford in `t_complexity` and `QECGatesCost`) is `SGate`'s.
     Example: `CirqSafeSGate(is_adjoint=True)` is diag(1, -i) in Qualtran and in Cirq.
     """
@@ -341,7 +341,7 @@ class PauliStringEvolution(Bloq):
     def _t_complexity_(self) -> TComplexity:
         """T-complexity of the decomposition, counted by hand (no decomposition needed).
 
-        Every Rz counts as 1 rotation, whatever its angle (plan D14), so the count doesn't depend
+        Every Rz counts as 1 rotation, whatever its angle, so the count doesn't depend
         on the coefficient or time. Uncontrolled: the basis changes and CNOT chain (Cliffords) and
         1 rotation; an all-identity string is free. With one control: the same with the rotation
         replaced by 2 rotations and 2 CNOTs. With k >= 2 controls ("direct"): 2 rotations and the

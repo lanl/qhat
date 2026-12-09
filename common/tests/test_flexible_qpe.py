@@ -439,7 +439,7 @@ class TestResourceEstimation:
 
 
 # -------------------------------------------------------------------------------------------------
-# Controlled Trotterization inside FlexibleQPE (plan T4)
+# Controlled Trotterization inside FlexibleQPE
 # -------------------------------------------------------------------------------------------------
 
 class TestControlledTrotterization:

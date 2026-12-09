@@ -115,7 +115,7 @@ def test_controlled_adjoint_is_exact(name, bloq, u):
         np.testing.assert_allclose(actual, expected, atol=1e-10, err_msg=route)
 
 
-def test_wrong_without_the_s_dagger_fix_is_detected():
+def test_y_basis_change_is_right_in_cirq():
     """The Y basis change must be right in Cirq: `Y = S H Z H S^dagger`."""
     for bloq in (PauliStringEvolution("Y", 0.7, TIME), PauliStringEvolution("IYX", 0.7, TIME)):
         expected = _matrix(bloq.pauli_string, 0.7)

@@ -56,7 +56,7 @@ def test_two_anticommuting_paulis():
 
     Expected: C1 = 2, C21 = 4 (only i = j = Y: ||[Y,[Y,X]]|| = 4), C22 = 4
     Therefore: C1_est = 1.0, C2_est = 4/12 + 4/24 = 0.5
-    (C21 used to be 0 because i == j was excluded.)
+    (C21 includes the i = j terms; without them it would be 0.)
     """
     H1 = QubitOperator('X0', 1.0)
     H2 = QubitOperator('Y0', 1.0)
@@ -84,7 +84,7 @@ def test_three_mutually_anticommuting():
     C21: nonzero only for i = j: (1,1,0), (2,2,0), (2,2,1), each 4 -> 12;
     mixed (i != j) triples vanish since [Z,X] ~ Y commutes with Y, etc.
     Therefore: C1_est = 3.0, C2_est = 12/12 + 12/24 = 1.5
-    (previously C21 = 0 because i == j was excluded, giving 0.5)
+    (C21 includes the i = j terms; without them C21 = 0, giving 0.5)
     """
     H1 = QubitOperator('X0', 1.0)
     H2 = QubitOperator('Y0', 1.0)
@@ -126,7 +126,7 @@ def test_non_unit_coefficients():
 
     Expected: C1 = 12, C21 = 4*3^2*2 = 72 (i = j = Y), C22 = 4*2^2*3 = 48
     Therefore: C1_est = 6.0, C2_est = 72/12 + 48/24 = 8.0
-    (previously 2.0 because the i == j term was excluded)
+    (C21 includes the i = j term; without it C2_est would be 2.0)
     """
     H1 = QubitOperator('X0', 2.0)
     H2 = QubitOperator('Y0', 3.0)

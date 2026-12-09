@@ -1,4 +1,4 @@
-"""Qubit summary: where the qubits of the algorithm go, logged once near the results (plan D3).
+"""Qubit summary: where the qubits of the algorithm go, logged once near the results.
 
 The total is Qualtran's `QubitCount`, the peak number of qubits in use at any point, including
 temporary ancillas. The components are worked out from the settings; if they don't add up to the
@@ -110,7 +110,7 @@ def log_qubit_summary(config_algorithm: AlgorithmConfiguration, unitary, algorit
     try:
         total = int(get_cost_value(algorithm, QubitCount()))
         source = "Qualtran QubitCount"
-    except Exception as error:    # e.g. known issue K1: "QPE: qualtran textbook" has no counter
+    except Exception as error:    # e.g. Qualtran's QubitCount fails on TextbookQPE
         logger.warning(f"Qubit summary: Qualtran QubitCount failed ({type(error).__name__}); "
                        "the total is unavailable.")
         total = None

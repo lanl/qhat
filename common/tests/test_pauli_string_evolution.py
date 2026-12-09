@@ -617,7 +617,7 @@ class TestAdjointAndPower:
 
 
 # ==================================================================================
-# Test: Rotation counting at special angles (plan D14)
+# Test: Rotation counting at special angles
 # ==================================================================================
 
 class TestRotationCountIgnoresAngle:
@@ -630,7 +630,7 @@ class TestRotationCountIgnoresAngle:
         assert (tc.t, tc.clifford, tc.rotations) == (0, 4, 1)
 
     def test_fast_trotter_count_is_sum_of_term_counts(self):
-        """Includes a zero-coefficient term; R1 finding 2 (13 vs 7 rotations before D14)."""
+        """Includes a zero-coefficient term, which still counts as one rotation."""
         from qualtran.cirq_interop.t_complexity_protocol import TComplexity
         from .term_helpers import pauli_terms
         from qhat.common.trotter_flattened import Trotterization
@@ -763,10 +763,10 @@ class TestControlled:
             cbloq.tensor_contract(), _controlled_matrix(pse.tensor_contract(), 0), atol=1e-10)
 
     def test_pyliqtr_counts_drop(self):
-        """pyLIQTR decomposes the circuit; only the rotation should be controlled (plan D10).
+        """pyLIQTR decomposes the circuit; only the rotation should be controlled.
 
         A controlled term costs pyLIQTR exactly two of the uncontrolled term's rotations, plus 2
-        CNOTs. Qualtran's generic `Controlled` wrapper controlled every gate, i.e. 6x the T for
+        CNOTs. Qualtran's generic `Controlled` wrapper controls every gate, i.e. 6x the T for
         "XYZI" (1,252 vs 206).
         """
         from qualtran import Controlled, CtrlSpec
@@ -787,7 +787,7 @@ class TestControlled:
 
 
 class TestCallGraph:
-    """`build_call_graph` lists exactly the decomposition's gates, angles included (plan T7)."""
+    """`build_call_graph` lists exactly the decomposition's gates, angles included."""
 
     STRINGS = ["Z", "X", "Y", "I", "IZ", "ZI", "II", "IIIZ", "XIYIZ", "XYZ", "ZIIX", "IYI", "YYXZI"]
     CONTROLS = [((), "ancilla"), ((1,), "ancilla"), ((0,), "ancilla"), ((1, 0), "ancilla"),

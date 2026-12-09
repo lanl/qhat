@@ -41,7 +41,7 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
 
 ## Trotterization
 
-### Modern Implementation (Recommended)
+### Trotterization Bloq
 
 - **`trotter_flattened.py`**: Flattened QHAT implementation of Trotterization with ramped coefficients.
   Supports first through eighth-order methods. Features:
@@ -52,7 +52,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - Requires every term to be Hermitian (`is_hermitian()`), so that each term's time evolution is
     unitary; it raises `ValueError` otherwise
   - **Comprehensively tested**
-  - **Recommended for all use cases**
 
 ### Hamiltonian Terms
 

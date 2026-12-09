@@ -237,7 +237,7 @@ supports
     window onto exactly one phase turn.  The window is the spectrum bounds widened on each side by
     `unitary.energy_error + algorithm.energy_error` (the Trotter-induced eigenvalue shift plus the
     QPE estimate error; unset values count as 0), then rounded up to `2^P0 * algorithm.energy_error`
-    when that is set.  (The former `phase_scale_factor` option has been removed.)
+    when that is set.
   - `trotter_implementation`: (Obsolete) The only implementation is the flattened Trotterization,
     which evolves each Hamiltonian term with the bloq from its `generate_evolution_operator`, so
     the terms can be of different types.  `"flattened"` is still accepted but logs a warning;

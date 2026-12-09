@@ -3,12 +3,9 @@ from collections import defaultdict
 
 from qhat.common.terms.single_pauli_term import pauli_term
 
-#TODO: The type of pauli_strings is a generator object; is it necessary for the output to also be a generator object,
-#  or is an explicit list fine?
-# Some of this stuff is a bit messy and different from the code I originally wrote since my own code had a Pauli Term class
-# instead of just a generator/list of raw data. This stuff could possibly be cleaned up by
-# My old code is spread across multiple disjoint files, some of which assume a string format and others a tuple format;
-# might be good to revisit this decision. Currently, I assume a string format.
+# TODO: These functions work on dense Pauli strings (e.g. "XIIYZ") rather than Hamiltonian terms;
+#       working on the terms directly would be cleaner, and would let terms that aren't single
+#       Pauli strings be reordered too.
 
 
 def reorder_paulis(pauli_strings, ordering_method):

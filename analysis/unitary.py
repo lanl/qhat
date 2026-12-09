@@ -280,7 +280,7 @@ def encode_ramped_trotter(
         # Using fast implementation for better performance (100-150x more samples per second)
         from qhat.analysis.trotter_coefficients_fast import trotter_error_estimator_fast
 
-        # Read error coefficient computation mode from config (with backward-compatible defaults)
+        # Read error coefficient computation mode from config (with defaults for unset options)
         error_coeff_mode = getattr(config_unitary, 'error_coeff_mode', 'monte_carlo')
         error_coeff_auto_exact = getattr(config_unitary, 'error_coeff_auto_exact', False)
         error_coeff_time_limit = getattr(config_unitary, 'error_coeff_time_limit', 60)

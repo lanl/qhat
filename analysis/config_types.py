@@ -254,7 +254,7 @@ class AlgorithmConfiguration(ConfigurationBase):
 class AnalysisConfiguration(ConfigurationBase):
     def __init__(self):
         # Internal (not user-facing) options ______________________________________________________
-        # New flexible output API
+        # Operator output requests, added by `save_operator_to_file`
         self._operator_output_requests = []
         # External (user-facing) options __________________________________________________________
         # Do resource estimation (e.g., qubit and gate counts)

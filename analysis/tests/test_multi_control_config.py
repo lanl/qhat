@@ -1,4 +1,4 @@
-"""The `multi_control_method` unitary option (plan D1): TOML, validation, plumbing and logging."""
+"""The `multi_control_method` unitary option: TOML, validation, plumbing and logging."""
 
 import logging
 
@@ -92,7 +92,7 @@ class TestLogging:
 
 
 # -------------------------------------------------------------------------------------------------
-# The `controlled_rotation_method` unitary option (plan T10), by the same rules
+# The `controlled_rotation_method` unitary option, by the same rules
 # -------------------------------------------------------------------------------------------------
 
 class TestControlledRotationMethodOption:
@@ -133,7 +133,7 @@ class TestControlledRotationMethodOption:
             build_algorithm(config, trotter)
 
     def test_textbook_qpe_with_ancilla_raises(self, hamiltonian):
-        """TextbookQPE wraps U in Qualtran's Controlled, which loses the merged phase (R4)."""
+        """TextbookQPE wraps U in Qualtran's Controlled, which loses the merged phase."""
         trotter = encode_ramped_trotter(
             unitary_config(controlled_rotation_method="ancilla"), hamiltonian, tevol_hbar=0.7)
         config = AlgorithmConfiguration()

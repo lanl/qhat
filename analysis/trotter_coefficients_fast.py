@@ -634,7 +634,7 @@ def trotter_error_estimator_fast(pauli_terms, time_limit,
             'monte_carlo' (default): Monte Carlo sampling with tracking for early exit
             'exact': Force deterministic exact computation (raises error if infeasible)
         auto_exact: If True and mode='monte_carlo', automatically switch to exact
-                   computation when feasible (default False for backward compatibility)
+                   computation when feasible (default False)
 
     Returns:
         (C1_est, C2_est): First and second order commutator norms
@@ -644,7 +644,7 @@ def trotter_error_estimator_fast(pauli_terms, time_limit,
         ValueError: If mode='exact' but exact computation is not feasible
 
     Notes:
-        - Default behavior (mode='monte_carlo', auto_exact=False) is fully backward compatible
+        - Default behavior is mode='monte_carlo', auto_exact=False
         - Set auto_exact=True for automatic optimization on small systems
         - Set mode='exact' to force exact computation (will error if infeasible)
     """

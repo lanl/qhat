@@ -358,7 +358,7 @@ if __name__ == "__main__":
 
 
 def test_controlled_time_evolution_of_trotterization_is_own_bloq():
-    """Controlled time evolution keeps a Trotterization (plan T4), exactly controlled."""
+    """Controlled time evolution keeps a Trotterization, exactly controlled."""
     from .term_helpers import pauli_terms
     from qhat.common.trotter_flattened import Trotterization
     unitary = Trotterization.from_method(

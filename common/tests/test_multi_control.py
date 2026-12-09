@@ -1,4 +1,4 @@
-"""Two or more controls on the evolution bloqs, by both multi-control methods (plan D1).
+"""Two or more controls on the evolution bloqs, by both multi-control methods.
 
 Every matrix check is exact (no phase freedom), against a block matrix built here: U on the block
 matching the control values (controls most significant), identity elsewhere.
@@ -170,7 +170,7 @@ class TestControlledRotationHelpers:
         assert t_complexity(cbloq) == TComplexity(clifford=2 ** k, rotations=2 ** k)
 
     def test_single_control_is_the_textbook_circuit(self):
-        """One control on |1>: Rz(theta/2) . CNOT . Rz(-theta/2) . CNOT (plan D4)."""
+        """One control on |1>: Rz(theta/2) . CNOT . Rz(-theta/2) . CNOT."""
         from qualtran.bloqs.basic_gates import CNOT, Rz
         bb = BloqBuilder()
         ctrl, target = bb.add_register('c', 1), bb.add_register('t', 1)
@@ -519,11 +519,11 @@ class TestTrotterization:
 
 
 # -------------------------------------------------------------------------------------------------
-# pyLIQTR (plan D10)
+# pyLIQTR
 # -------------------------------------------------------------------------------------------------
 
 def test_pyliqtr_counts_follow_t_complexity():
-    """pyLIQTR uses our `_t_complexity_` (notes F17): rotations become T, the AND ladder adds 4 T
+    """pyLIQTR uses our `_t_complexity_`: rotations become T, the AND ladder adds 4 T
     per extra control."""
     from qhat.analysis.resource_estimation import resource_estimation_pyliqtr
     trotter = Trotterization(pauli_terms((("XZ", 0.5), ("ZY", 0.3))), (0.5, 0.5), 0.43, 3)

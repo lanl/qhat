@@ -1,6 +1,6 @@
 """
 Tests for rotation reporting: rotations are totalled over the circuit and converted to T and
-Clifford gates once, at the end (plan D11).
+Clifford gates once, at the end.
 """
 
 import math
@@ -104,7 +104,7 @@ def test_end_to_end_fields_and_agreement(bloq_name):
 
 def test_converted_once_not_per_part():
     """`algorithm_precision` is divided by the whole circuit's rotation count, i.e. the rotations
-    are totalled first and converted once (plan D11), not converted bloq by bloq."""
+    are totalled first and converted once, not converted bloq by bloq."""
     u = trotter()
     whole = estimate_resources("qualtran", u, algorithm_precision=1e-4)["qualtran"]
     assert whole["rotation_precision"] == pytest.approx(1e-4 / u.t_complexity().rotations)
@@ -112,7 +112,7 @@ def test_converted_once_not_per_part():
 
 def test_qpe_both_estimators_agree():
     """Both estimators take the rotations from `t_complexity`, which counts the inverse QFT's
-    rotations too (`QECGatesCost` misses `m (m - 1) / 2` of them; notes F18)."""
+    rotations too (`QECGatesCost` misses `m (m - 1) / 2` of them)."""
     qpe = FlexibleQPE(trotter().controlled(), 4)
     results = estimate_resources(["pyliqtr", "qualtran"], qpe, algorithm_precision=1e-5)
     tc = qpe.t_complexity()
@@ -141,7 +141,7 @@ def test_toml_records_only_what_was_set():
     ("rotation_gate_precision", 1e-3, lambda rotations: 1e-3),
     ("algorithm_precision", 1e-2, lambda rotations: 1e-2 / rotations)])
 def test_driver_uses_the_precision_setting(monkeypatch, tmp_path, setting, value, precision_of):
-    """A precision set in the input file reaches both estimators, not just the TOML (R3 finding 3).
+    """A precision set in the input file reaches both estimators, not just the TOML.
     The default (1e-10) would give about 103 T per rotation; 1e-3 gives about 32."""
     import sys
     import tomllib

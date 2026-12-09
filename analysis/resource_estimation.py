@@ -17,7 +17,7 @@ DEFAULT_ROTATION_GATE_PRECISION = 1e-10    # pyLIQTR's default
 def convert_rotations(t_count, clifford_count, rotations,
                       rotation_gate_precision=None, algorithm_precision=None) -> dict:
     """
-    Convert the total rotation count to T and Clifford gates, once, at the end (plan D11).
+    Convert the total rotation count to T and Clifford gates, once, at the end.
 
     Each rotation costs the same number of T gates, from pyLIQTR's fit
     `3.02 log2(1/precision) + 0.77` (with its seeded random offset), plus 2 Cliffords per T and one
@@ -73,10 +73,10 @@ def resource_estimation_pyliqtr(algorithm, rotation_gate_precision=None,
 
     resource_dict = convert_rotations(resources["T"], resources["Clifford"], resources["Rotations"],
                                       rotation_gate_precision, algorithm_precision)
-    # The qubit count is the peak in use (plan D3). pyLIQTR's LogicalQubits counts registers only.
+    # The qubit count is the peak in use. pyLIQTR's LogicalQubits counts registers only.
     try:
         qubits = get_cost_value(algorithm, QubitCount())
-    except Exception as error:    # e.g. known issue K1: "QPE: qualtran textbook"
+    except Exception as error:    # e.g. Qualtran's QubitCount fails on TextbookQPE
         if "LogicalQubits" not in resources:
             raise
         qubits = resources["LogicalQubits"]

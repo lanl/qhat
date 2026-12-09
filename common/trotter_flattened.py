@@ -1093,7 +1093,7 @@ class Trotterization(Bloq):
 
 
 # =================================================================================================
-# Compatibility function for old interface
+# Positional-argument builder (used by analysis/unitary.py)
 # =================================================================================================
 
 def build_ramped_trotterized_unitary(
@@ -1106,10 +1106,8 @@ def build_ramped_trotterized_unitary(
     multi_control_method: str = controls.DEFAULT_MULTI_CONTROL_METHOD,
     controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD,
 ):
-    """Build a Trotterization using the old interface for backward compatibility.
-
-    This function provides compatibility with the old `common.trotter` module interface
-    used by QPE code in the analysis/ directory.
+    """Build a Trotterization from positional arguments; a thin wrapper around
+    `Trotterization.from_method` (with `hbar = 1`), used by `analysis/unitary.py`.
 
     Args:
         hamiltonian_terms: Iterable of BaseTerm instances.
@@ -1129,8 +1127,7 @@ def build_ramped_trotterized_unitary(
         Trotterization instance
 
     Example:
-        >>> # Old interface (for compatibility)
-        >>> from common.trotter_flattened import build_ramped_trotterized_unitary
+        >>> from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
         >>> bloq = build_ramped_trotterized_unitary(
         ...     [SinglePauliTerm("XY", 0.5), SinglePauliTerm("YZ", 0.3)],
         ...     "second order",

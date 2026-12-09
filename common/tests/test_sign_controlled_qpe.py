@@ -1,4 +1,4 @@
-"""Sign-controlled QPE, option (d) of plan T11.
+"""Sign-controlled QPE.
 
 Phase bit j applies V^dagger on |0> and V on |1>, with V^2 = U^(2^j), instead of controlled
 U^(2^j). V is a Trotterization with a Z on the phase qubit added to every term. Every matrix
