@@ -63,11 +63,6 @@ def convert_rotations(t_count, clifford_count, rotations,
 
 # -------------------------------------------------------------------------------------------------
 
-def resource_estimation_cirq(algorithm) -> dict:
-    raise NotImplementedError
-
-# -------------------------------------------------------------------------------------------------
-
 def resource_estimation_pyliqtr(algorithm, rotation_gate_precision=None,
                                 algorithm_precision=None) -> dict:
 
@@ -119,7 +114,7 @@ def estimate_resources(resource_estimator, algorithm, rotation_gate_precision=No
 
     Parameters:
         resource_estimator: String or list of strings specifying estimation method(s)
-                           Valid values: 'pyliqtr', 'qualtran', 'cirq'
+                           Valid values: 'pyliqtr', 'qualtran'
         algorithm: Algorithm bloq to analyze
         rotation_gate_precision, algorithm_precision: how precisely rotations are converted to
                            T gates (see `convert_rotations`); at most one may be set
@@ -140,9 +135,6 @@ def estimate_resources(resource_estimator, algorithm, rotation_gate_precision=No
             logger.verbose(f"Estimating resources with pyLIQTR")
             results['pyliqtr'] = resource_estimation_pyliqtr(
                 algorithm, rotation_gate_precision, algorithm_precision)
-        elif estimator_normalized == "cirq":
-            logger.verbose(f"Estimating resources with Cirq")
-            results['cirq'] = resource_estimation_cirq(algorithm)
         elif estimator_normalized == "qualtran":
             logger.verbose(f"Estimating resources with Qualtran")
             results['qualtran'] = resource_estimation_qualtran(
@@ -150,7 +142,7 @@ def estimate_resources(resource_estimator, algorithm, rotation_gate_precision=No
         else:
             raise ValueError(
                 f"Invalid resource estimator method \"{estimator}\". "
-                f"Valid options: 'pyliqtr', 'qualtran', 'cirq'"
+                f"Valid options: 'pyliqtr', 'qualtran'"
             )
 
     return results

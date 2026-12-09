@@ -250,7 +250,7 @@ class AnalysisConfiguration(ConfigurationBase):
         self._operator_output_requests = []
         # External (user-facing) options __________________________________________________________
         # Do resource estimation (e.g., qubit and gate counts)
-        # Can be a string ('pyliqtr', 'qualtran', 'cirq') or list (['pyliqtr', 'qualtran'])
+        # Can be a string ('pyliqtr', 'qualtran') or list (['pyliqtr', 'qualtran'])
         self.resource_estimator = None
         # Precision for converting rotations to T gates; set at most one (see convert_rotations)
         # -- rotation_gate_precision: for each rotation (default 1e-10)

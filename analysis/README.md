@@ -351,8 +351,6 @@ discussed below.
   and `Clifford_count_unconverted`, and the converted `T_count` and `Clifford_count`. Set
   `analysis.rotation_gate_precision` (per rotation; default 1e-10) or
   `analysis.algorithm_precision` (total, divided by the number of rotations), not both.
-- **Cirq Resource Estimation**: Setting `analysis.resource_estimator` to "Cirq" is available but
-  deprecated and may not work correctly.
 
 #### Matrix and Eigendecomposition Output
 
