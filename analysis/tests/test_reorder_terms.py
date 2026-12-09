@@ -9,6 +9,8 @@ Tests include:
 - Errors for an unknown method and for non-term elements.
 - group_evolve_greedy: hand-derived properties, identity last, dense-matrix check of the commutation graph,
   unregistered term types, and networkx coloring independence from edge order.
+- group_evolve_xyz: X, Y, Z groups in input order, identity last, errors for mixed letters and
+  non-single-Pauli terms, empty input, same objects returned.
 """
 
 import random
@@ -258,3 +260,62 @@ def test_greedy_coloring_does_not_depend_on_edge_insertion_order():
         rng.shuffle(shuffled_edges)
         shuffled.add_edges_from(shuffled_edges)
         assert list(nx.greedy_color(reference).items()) == list(nx.greedy_color(shuffled).items())
+
+
+# group_evolve_xyz: single Pauli strings only.  Each term has one non-identity letter; the output is
+# all X-type, then Y-type, then Z-type, each group in input order.
+
+
+def test_xyz_groups_by_letter_in_input_order():
+    zi = pauli_term("IIZ", -0.37)
+    xi = pauli_term("XII", 0.83)
+    yi = pauli_term("IYI", 1.91)
+    x2 = pauli_term("IXI", -0.29)
+    z2 = pauli_term("ZII", 0.66)
+    y2 = pauli_term("YII", -1.13)
+    x3 = pauli_term("IIX", 0.12)
+    terms = [zi, yi, xi, z2, y2, x2, x3]
+    assert_same_objects(
+        reorder_terms(terms, "group_evolve_xyz"), [xi, x2, x3, yi, y2, zi, z2])
+
+
+def test_xyz_identity_terms_go_last_in_input_order():
+    xi = pauli_term("XII", 0.71)
+    zi = pauli_term("IIZ", -0.44)
+    yi = pauli_term("IYI", 1.31)
+    first_identity, second_identity = IdentityTerm(3, 0.83), IdentityTerm(3, -0.12)
+    terms = [first_identity, zi, xi, second_identity, yi]
+    assert_same_objects(
+        reorder_terms(terms, "group_evolve_xyz"), [xi, yi, zi, first_identity, second_identity])
+
+
+def test_xyz_mixed_letter_string_raises_naming_it():
+    xi = pauli_term("XII", 0.5)
+    mixed = pauli_term("XY", 0.4)
+    with pytest.raises(ValueError, match="group_evolve_xyz can only be used") as excinfo:
+        reorder_terms([xi, mixed], "group_evolve_xyz")
+    assert "XY" in str(excinfo.value)
+
+
+def test_xyz_non_single_pauli_term_raises_type_error():
+    xi = pauli_term("XII", 0.5)
+    fake = FakeNumberTerm(0, 3, 0.3)
+    with pytest.raises(TypeError, match="group_evolve_xyz") as excinfo:
+        reorder_terms([xi, fake], "group_evolve_xyz")
+    assert "FakeNumberTerm" in str(excinfo.value)
+    assert "single Pauli strings" in str(excinfo.value)
+
+
+def test_xyz_empty_input_returns_empty_list():
+    assert reorder_terms([], "group_evolve_xyz") == []
+
+
+def test_xyz_returns_the_same_objects():
+    xi = pauli_term("XII", 0.5)
+    zi = pauli_term("IIZ", -0.7)
+    yi = pauli_term("IYI", 0.2)
+    terms = [zi, xi, yi]
+    result = reorder_terms(terms, "group_evolve_xyz")
+    assert result is not terms
+    assert_same_objects(result, [xi, yi, zi])
+    assert_same_objects(terms, [zi, xi, yi])

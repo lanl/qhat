@@ -4,7 +4,7 @@ from collections import defaultdict
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.commutation import commutes_function
 from qhat.common.terms.identity_term import IdentityTerm
-from qhat.common.terms.single_pauli_term import pauli_term
+from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 
 # TODO: These functions work on dense Pauli strings (e.g. "XIIYZ") rather than Hamiltonian terms;
 #       working on the terms directly would be cleaner, and would let terms that aren't single
@@ -329,8 +329,32 @@ def _group_evolve_greedy(terms):
     return [term for group in groups for term in group]
 
 
+def _group_evolve_xyz(terms):
+    """Order single Pauli strings as all X-type, then all Y-type, then all Z-type.
+
+    The type of a term is its one non-identity letter; a string with two different letters (e.g.
+    XY) raises ValueError.  Within each group the input order is kept.  E.g. the dense strings
+    IZ, XI, IX, YI give XI, IX, YI, IZ.
+    """
+    groups = {"X": [], "Y": [], "Z": []}
+    for term in terms:
+        if not isinstance(term, SinglePauliTerm):
+            raise TypeError(
+                f"group_evolve_xyz only works for single Pauli strings (SinglePauliTerm), "
+                f"not for {type(term).__name__}.")
+        letters = {letter for _, letter in term.pauli_string.to_sparse()}
+        if len(letters) > 1:
+            raise ValueError(
+                f"group_evolve_xyz can only be used when every Pauli string has at most one "
+                f"non-identity letter, but {term.pauli_string} has letters {sorted(letters)}.")
+        # A SinglePauliTerm is never the identity (identity terms are split off first), so there
+        # is always exactly one letter here.
+        groups[letters.pop()].append(term)
+    return groups["X"] + groups["Y"] + groups["Z"]
+
+
 # Ordering method name -> function taking a list of non-identity terms and returning them ordered.
-# To add a method, add an entry here.  (group_evolve_xyz will be added the same way.)
+# To add a method, add an entry here.
 # `None` is the "keep input order" method.  "magnitude" is an alias of "magnitude_descending", kept
 # for backwards compatibility.
 _TERM_ORDERING_METHODS = {
@@ -340,6 +364,7 @@ _TERM_ORDERING_METHODS = {
     "magnitude": _key_ordered(lambda term: term.spectral_norm(), reverse=True),
     "lexicographical": _key_ordered(lambda term: term.operator_key()),
     "group_evolve_greedy": _group_evolve_greedy,
+    "group_evolve_xyz": _group_evolve_xyz,
 }
 
 
@@ -352,8 +377,10 @@ def reorder_terms(terms, ordering_method):
 
     Methods: None (input order), "magnitude_descending" (largest spectral norm first),
     "magnitude_ascending", "magnitude" (alias of "magnitude_descending"), and "lexicographical"
-    (by `operator_key()`), and "group_evolve_greedy" (groups of mutually commuting terms, see
-    `_group_evolve_greedy`).  E.g. terms 0.3 XI, -1.2 ZZ, 0.7 IZ with "magnitude" give ZZ, IZ, XI.
+    (by `operator_key()`), "group_evolve_greedy" (groups of mutually commuting terms, see
+    `_group_evolve_greedy`), and "group_evolve_xyz" (single Pauli strings only: X-type, then
+    Y-type, then Z-type; see `_group_evolve_xyz`).  E.g. terms 0.3 XI, -1.2 ZZ, 0.7 IZ with
+    "magnitude" give ZZ, IZ, XI.
 
     Raises ValueError for an unknown method and TypeError if an element is not a `BaseTerm`.
     """
