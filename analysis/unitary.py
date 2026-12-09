@@ -22,7 +22,7 @@ from pyLIQTR.BlockEncodings.PauliStringLCU import PauliStringLCU as PyLIQTRPauli
 from pyLIQTR.ProblemInstances.ChemicalHamiltonian import ChemicalHamiltonian
 
 from qhat.analysis.config_types import UnitaryConfiguration
-from qhat.analysis.ordering import reorder_terms
+from qhat.analysis.ordering import fresh_ordering_seed, reorder_terms
 from qhat.analysis.utils import value
 from qhat.common.controls import DEFAULT_CONTROLLED_ROTATION_METHOD, DEFAULT_MULTI_CONTROL_METHOD
 from qhat.common.hermiticity import DEFAULT_RTOL, max_relative_imaginary, require_real_scalar
@@ -257,11 +257,21 @@ def encode_ramped_trotter(
     # It is computed here, before the error bounds, because the second-order coefficient C2 sums
     # over i > k and j > k and so depends on the order: the bounds must see the same order that the
     # circuit uses.  Doing it first also makes an unsupported ordering_method fail before the
-    # expensive bounds run.
+    # expensive bounds run, as does a seed given with a method that does not use one.
     ordering_method = config_unitary.ordering_method
-    ordered_terms = reorder_terms(hamiltonian.terms(), ordering_method)
-    logger.info("-- term ordering: "
-                + ("input order" if ordering_method is None else str(ordering_method)))
+    ordering_seed = getattr(config_unitary, "ordering_seed", None)
+    seed_chosen_by_qhat = ordering_method == "random" and ordering_seed is None
+    if seed_chosen_by_qhat:
+        ordering_seed = fresh_ordering_seed()  # logged below; the user's settings are not changed
+    ordered_terms = reorder_terms(hamiltonian.terms(), ordering_method, seed=ordering_seed)
+    if seed_chosen_by_qhat:
+        logger.info(f"-- term ordering: random, seed {ordering_seed} chosen by QHAT "
+                    f"(set unitary.ordering_seed = {ordering_seed} to reproduce this ordering)")
+    elif ordering_method == "random":
+        logger.info(f"-- term ordering: random, seed {ordering_seed}")
+    else:
+        logger.info("-- term ordering: "
+                    + ("input order" if ordering_method is None else str(ordering_method)))
 
     # Check if user provided manual step count
     user_provided_steps = (hasattr(config_unitary, 'trotter_steps') and

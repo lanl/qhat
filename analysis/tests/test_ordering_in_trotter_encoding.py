@@ -1,12 +1,16 @@
 """Tests that `encode_ramped_trotter` orders the terms once, before the Trotter error bounds, and
 gives the bounds and the circuit the same order."""
 
+import logging
+import re
+
 import numpy as np
 import pytest
 
 import qhat.analysis.trotter_coefficients_fast as fast
 from qhat.analysis.config_types import UnitaryConfiguration
 from qhat.analysis.hamiltonian import Hamiltonian
+from qhat.analysis.ordering import reorder_terms
 from qhat.analysis.unitary import encode_ramped_trotter
 from qhat.common.terms.single_pauli_term import pauli_term
 from .term_helpers import FakeNumberTerm
@@ -131,3 +135,68 @@ def test_hamiltonian_is_not_modified(monkeypatch):
     before = H.terms()
     encode(H, "magnitude", RecordingEstimator(), monkeypatch)
     assert H.terms() == before
+
+
+def non_identity_terms(hamiltonian, seed):
+    return [t for t in reorder_terms(hamiltonian.terms(), "random", seed=seed)
+            if not t.to_pauli_strings().popitem()[0].is_identity()]
+
+
+def test_random_ordering_with_a_seed_feeds_the_bounds_the_circuit_order(monkeypatch):
+    H = pauli_hamiltonian()
+    recorder = RecordingEstimator()
+    trotter = encode(H, "random", recorder, monkeypatch, ordering_seed=7319)
+    circuit_order = circuit_operators(trotter)
+    assert len(recorder.calls) == 1
+    assert recorder.calls[0] == circuit_order
+    assert circuit_order != hamiltonian_order_operators(H)
+
+
+def test_the_same_seed_gives_the_same_circuit(monkeypatch):
+    H = pauli_hamiltonian()
+    first = encode(H, "random", RecordingEstimator(), monkeypatch, ordering_seed=4081)
+    second = encode(H, "random", RecordingEstimator(), monkeypatch, ordering_seed=4081)
+    assert first.hamiltonian_terms == second.hamiltonian_terms
+    assert list(first.hamiltonian_terms) == non_identity_terms(H, 4081)
+
+
+def test_chosen_seed_is_logged_and_reproduces_the_ordering(monkeypatch, caplog):
+    H = random_hamiltonian(seed=11, num_terms=9)
+    config = UnitaryConfiguration()
+    config.encode_ramped_trotter(energy_error=1e-2, trotter_order="second order",
+                                 ordering_method="random")
+    monkeypatch.setattr(fast, "trotter_error_estimator_fast", RecordingEstimator())
+    with caplog.at_level(logging.INFO, logger="qhat.analysis.unitary"):
+        first = encode_ramped_trotter(config, H, 0.61)
+    match = re.search(r"random, seed (\d+) chosen by QHAT \(set unitary\.ordering_seed = (\d+) "
+                      r"to reproduce this ordering\)", caplog.text)
+    assert match is not None
+    assert match.group(1) == match.group(2)
+    assert config.ordering_seed is None
+    second = encode(H, "random", RecordingEstimator(), monkeypatch,
+                    ordering_seed=int(match.group(1)))
+    assert second.hamiltonian_terms == first.hamiltonian_terms
+
+
+def test_user_seed_is_logged_without_the_chosen_by_qhat_note(monkeypatch, caplog):
+    with caplog.at_level(logging.INFO, logger="qhat.analysis.unitary"):
+        encode(pauli_hamiltonian(), "random", RecordingEstimator(), monkeypatch,
+               ordering_seed=2957)
+    assert "-- term ordering: random, seed 2957" in caplog.text
+    assert "chosen by QHAT" not in caplog.text
+
+
+@pytest.mark.parametrize("method", [None, "magnitude"])
+def test_seed_with_a_method_that_ignores_it_raises(monkeypatch, method):
+    recorder = RecordingEstimator()
+    with pytest.raises(ValueError, match='only used by the "random"'):
+        encode(pauli_hamiltonian(), method, recorder, monkeypatch, ordering_seed=613)
+    assert recorder.calls == []
+
+
+@pytest.mark.parametrize("seed, error", [(-17, ValueError), (2.5, TypeError)])
+def test_invalid_seed_raises_before_the_bounds(monkeypatch, seed, error):
+    recorder = RecordingEstimator()
+    with pytest.raises(error):
+        encode(pauli_hamiltonian(), "random", recorder, monkeypatch, ordering_seed=seed)
+    assert recorder.calls == []
