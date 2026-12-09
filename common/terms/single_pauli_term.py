@@ -11,6 +11,7 @@ from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.spectral_data import SpectralData
 
+
 def pauli_bitmasks(pauli_string: PauliString) -> Tuple[int, int]:
     """Return `(x_mask, z_mask)`, Python ints with bit q set where qubit q has an X or Y (x_mask)
     or a Z or Y (z_mask).  Python ints have no width limit, so any number of qubits works.

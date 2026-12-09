@@ -1,5 +1,5 @@
 """
-Tests for `reorder_terms`, which orders Hamiltonian terms (not dense strings).
+Tests for `reorder_terms`, which orders Hamiltonian term objects.
 
 Tests include:
 - Each key-based method on a small hand-built list, with negative coefficients.
@@ -7,8 +7,8 @@ Tests include:
 - Identity terms go last, in input order, for every method.
 - Input is not mutated, the same objects come back, generators work.
 - Errors for an unknown method and for non-term elements.
-- group_evolve_greedy: hand-derived properties, identity last, dense-matrix check of the commutation graph,
-  unregistered term types, and networkx coloring independence from edge order.
+- group_evolve_greedy: hand-derived properties, identity last, dense-matrix check of the
+  commutation graph, unregistered term types, and networkx coloring independence from edge order.
 - group_evolve_xyz: X, Y, Z groups in input order, identity last, errors for mixed letters and
   non-single-Pauli terms, empty input, same objects returned.
 """
@@ -168,11 +168,10 @@ def dense_commute(term_a, term_b):
     return np.allclose(a @ b, b @ a)
 
 
-def test_greedy_all_commuting_terms_stay_together():
+def test_greedy_all_commuting_terms_are_one_group_in_input_order():
     terms = [pauli_term(s, c) for s, c in
              [("ZZI", 0.41), ("IZZ", -0.83), ("ZIZ", 1.07), ("ZII", 0.29), ("IIZ", -0.66)]]
-    assert_same_objects(sorted(reorder_terms(terms, "group_evolve_greedy"), key=id),
-                        sorted(terms, key=id))
+    assert_same_objects(reorder_terms(terms, "group_evolve_greedy"), terms)
 
 
 def test_greedy_mutually_anticommuting_terms_are_all_kept():

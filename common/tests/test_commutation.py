@@ -85,8 +85,9 @@ def test_registering_a_pair_twice_is_rejected(monkeypatch):
     monkeypatch.setattr(commutation, "_REGISTRY", dict(commutation._REGISTRY))
     with pytest.raises(ValueError, match="already registered"):
         register_commutes(SinglePauliTerm, SinglePauliTerm)(lambda a, b: True)
+    register_commutes(_LeftTerm, _RightTerm)(lambda a, b: True)
     with pytest.raises(ValueError, match="already registered"):
-        register_commutes(SinglePauliTerm, SinglePauliTerm)(lambda a, b: True)
+        register_commutes(_RightTerm, _LeftTerm)(lambda a, b: True)
 
 
 def test_unregistered_pair_names_both_types():

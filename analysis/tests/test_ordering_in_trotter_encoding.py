@@ -8,7 +8,6 @@ import qhat.analysis.trotter_coefficients_fast as fast
 from qhat.analysis.config_types import UnitaryConfiguration
 from qhat.analysis.hamiltonian import Hamiltonian
 from qhat.analysis.unitary import encode_ramped_trotter
-from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 from .term_helpers import FakeNumberTerm
 
@@ -54,8 +53,10 @@ class RecordingEstimator:
         return 0.3, 0.04
 
 
-def pre_change_operators(hamiltonian):
-    """The operator strings the estimator received before ordering moved ahead of the bounds."""
+def hamiltonian_order_operators(hamiltonian):
+    """The non-identity operator strings of `Hamiltonian.to_pauli_strings()`,
+    in Hamiltonian order.
+    """
     from openfermion import QubitOperator
     return [str(QubitOperator(pstr.to_sparse(), coeff))
             for pstr, coeff in hamiltonian.to_pauli_strings().items()
@@ -70,11 +71,11 @@ def circuit_operators(trotter):
             for pstr, coeff in term.to_pauli_strings().items()]
 
 
-def test_input_order_gives_the_estimator_the_same_operators_as_before(monkeypatch):
+def test_input_order_gives_the_estimator_the_hamiltonian_order_operators(monkeypatch):
     H = pauli_hamiltonian()
     recorder = RecordingEstimator()
     encode(H, None, recorder, monkeypatch)
-    assert recorder.calls == [pre_change_operators(H)]
+    assert recorder.calls == [hamiltonian_order_operators(H)]
     assert len(recorder.calls[0]) == len(PAULIS) - 1
 
 
@@ -88,7 +89,7 @@ def test_estimator_sees_the_order_the_circuit_uses(monkeypatch, method):
     assert len(recorder.calls) == 1
     assert recorder.calls[0] == circuit_order
     # The ordering actually did something, so the comparison is not vacuous.
-    assert circuit_order != pre_change_operators(H)
+    assert circuit_order != hamiltonian_order_operators(H)
 
 
 def test_exact_c2_depends_on_the_order_but_c1_does_not(monkeypatch):

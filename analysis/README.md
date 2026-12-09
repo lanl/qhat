@@ -254,7 +254,7 @@ supports
     - `"lexicographical"`: Sort by the terms' operator keys.
     - `"group_evolve_greedy"`: Group mutually commuting terms (greedy graph coloring).
     - `"group_evolve_xyz"`: Group terms by their X, then Y, then Z letter; only for single Pauli
-      strings with at most one non-identity letter.
+      strings whose non-identity letters are all the same kind (such as `XIX`).
 
     The identity term is always last (Trotterization applies it once, outside the sequence).  The
     ordering is applied before the automatic step-count bounds, which depend on the order (the
