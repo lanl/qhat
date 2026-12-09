@@ -7,11 +7,17 @@ Tests include:
 - Identity terms go last, in input order, for every method.
 - Input is not mutated, the same objects come back, generators work.
 - Errors for an unknown method and for non-term elements.
+- group_evolve_greedy: hand-derived properties, identity last, dense-matrix check of the commutation graph,
+  unregistered term types, and networkx coloring independence from edge order.
 """
 
+import random
+
+import networkx as nx
+import numpy as np
 import pytest
 
-from analysis.ordering import reorder_terms
+from analysis.ordering import _commutation_graph, reorder_terms
 from analysis.tests.term_helpers import FakeNumberTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
@@ -145,3 +151,110 @@ def test_non_term_element_raises_type_error():
         reorder_terms([zz, ("XI", 0.5)], "magnitude")
     with pytest.raises(TypeError):
         reorder_terms([zz, "XI"], None)
+
+
+# group_evolve_greedy: colors the graph "edge when two terms do not commute" and emits color 0
+# first, then color 1, ...; within a color the terms are in greedy_color's coloring order.
+
+
+def dense_strings(terms):
+    return [term.pauli_string.to_dense() for term in terms]
+
+
+def dense_commute(term_a, term_b):
+    a, b = term_a.to_dense_matrix(), term_b.to_dense_matrix()
+    return np.allclose(a @ b, b @ a)
+
+
+def test_greedy_all_commuting_terms_stay_together():
+    terms = [pauli_term(s, c) for s, c in
+             [("ZZI", 0.41), ("IZZ", -0.83), ("ZIZ", 1.07), ("ZII", 0.29), ("IIZ", -0.66)]]
+    assert_same_objects(sorted(reorder_terms(terms, "group_evolve_greedy"), key=id),
+                        sorted(terms, key=id))
+
+
+def test_greedy_mutually_anticommuting_terms_are_all_kept():
+    # X, Y, Z on one qubit form a triangle, so each is a group of its own; any order is valid.
+    z, x, y = pauli_term("Z", 0.52), pauli_term("X", -1.18), pauli_term("Y", 0.37)
+    result = reorder_terms([z, x, y], "group_evolve_greedy")
+    assert sorted(dense_strings(result)) == ["X", "Y", "Z"]
+
+
+def test_greedy_adjacent_groups_are_each_mutually_commuting():
+    # ZZ anticommutes with XI and IX, which commute with each other, so XI and IX can share a
+    # group and ZZ cannot be in it.  Whatever the order, ZZ is not between XI and IX.
+    xi, ix, zz = pauli_term("XI", 0.35), pauli_term("IX", -0.91), pauli_term("ZZ", 0.64)
+    result = dense_strings(reorder_terms([xi, ix, zz], "group_evolve_greedy"))
+    assert result[1] != "ZZ"
+
+
+def test_greedy_identity_terms_go_last():
+    xi, zi, iz = pauli_term("XI", 0.71), pauli_term("ZI", -0.44), pauli_term("IZ", 1.31)
+    first_identity, second_identity = IdentityTerm(2, 0.83), IdentityTerm(2, -0.12)
+    result = reorder_terms([first_identity, xi, zi, second_identity, iz], "group_evolve_greedy")
+    assert sorted(dense_strings(result[:3])) == ["IZ", "XI", "ZI"]
+    assert_same_objects(result[3:], [first_identity, second_identity])
+
+
+def test_greedy_empty_single_and_only_identity_inputs():
+    zz = pauli_term("ZZ", 0.4)
+    identity = IdentityTerm(2, 0.9)
+    assert reorder_terms([], "group_evolve_greedy") == []
+    assert_same_objects(reorder_terms([zz], "group_evolve_greedy"), [zz])
+    assert_same_objects(reorder_terms([identity], "group_evolve_greedy"), [identity])
+
+
+def test_greedy_graph_matches_dense_commutation_and_output_is_a_permutation():
+    rng = np.random.default_rng(4217)
+    num_qubits = 3
+    strings = {"".join(rng.choice(list("IXYZ"), num_qubits)) for _ in range(40)}
+    strings.discard("III")
+    strings = sorted(strings)
+    rng.shuffle(strings)
+    terms = [pauli_term(s, c) for s, c in zip(strings, rng.uniform(-2, 2, len(strings)))]
+    assert len(terms) > 10
+
+    result = reorder_terms(terms, "group_evolve_greedy")
+    assert sorted(map(id, result)) == sorted(map(id, terms))
+
+    # The graph has an edge exactly where the dense matrices do not commute, so any proper
+    # coloring of it (which is what the grouping uses) puts only commuting terms in a group.
+    expected_edges = {(i, j) for i in range(len(terms)) for j in range(i + 1, len(terms))
+                      if not dense_commute(terms[i], terms[j])}
+    graph = _commutation_graph(terms)
+    assert {tuple(sorted(edge)) for edge in graph.edges} == expected_edges
+
+
+def test_greedy_term_types_without_a_commutes_function_raise_naming_both_types():
+    # Only the last pair involves the unregistered type, so the error must not hide behind the
+    # earlier, supported pairs.
+    terms = [pauli_term("XI", 0.5), pauli_term("ZZ", 0.7), FakeNumberTerm(0, 2, 0.3)]
+    with pytest.raises(TypeError, match="SinglePauliTerm") as excinfo:
+        reorder_terms(terms, "group_evolve_greedy")
+    assert "FakeNumberTerm" in str(excinfo.value)
+    with pytest.raises(TypeError, match="FakeNumberTerm"):
+        reorder_terms([FakeNumberTerm(0, 2, 0.3), pauli_term("XI", 0.5)], "group_evolve_greedy")
+
+
+def test_greedy_single_unregistered_term_has_no_pairs_and_is_returned():
+    # Documented behavior: with fewer than two terms no commutes function is needed.
+    fake = FakeNumberTerm(0, 2, 0.3)
+    assert_same_objects(reorder_terms([fake], "group_evolve_greedy"), [fake])
+
+
+def test_greedy_coloring_does_not_depend_on_edge_insertion_order():
+    # `_commutation_graph` relies on this: `nx.greedy_color` uses node order and the graph only.
+    rng = random.Random(8)
+    for _ in range(40):
+        num_nodes = rng.randint(2, 25)
+        edges = [(i, j) for i in range(num_nodes) for j in range(i + 1, num_nodes)
+                 if rng.random() < 0.3]
+        reference = nx.Graph()
+        reference.add_nodes_from(range(num_nodes))
+        reference.add_edges_from(edges)
+        shuffled = nx.Graph()
+        shuffled.add_nodes_from(range(num_nodes))
+        shuffled_edges = [(j, i) if rng.random() < 0.5 else (i, j) for i, j in edges]
+        rng.shuffle(shuffled_edges)
+        shuffled.add_edges_from(shuffled_edges)
+        assert list(nx.greedy_color(reference).items()) == list(nx.greedy_color(shuffled).items())

@@ -2,6 +2,7 @@ import networkx as nx
 from collections import defaultdict
 
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.commutation import commutes_function
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 
@@ -274,8 +275,62 @@ def _keep_input_order(terms):
     return list(terms)
 
 
+def _commutation_graph(terms):
+    """Graph on the term indices 0..N-1 with an edge i-j when terms i and j are not known to commute.
+
+    Nodes are added in input order first, so the coloring below does not depend on edge order.
+    The commutes function is resolved once per distinct pair of term types, not per pair of
+    terms, and a missing one raises TypeError for any pair that occurs (even a single one).
+    Identity terms must already be removed.  E.g. [XI, ZI, IZ] gives the single edge 0-1.
+    """
+    graph = nx.Graph()
+    graph.add_nodes_from(range(len(terms)))
+    types = [type(term) for term in terms]
+    distinct_types = set(types)
+    edges = []
+
+    if len(distinct_types) == 1:
+        if len(terms) >= 2:
+            commutes_pair = commutes_function(types[0], types[0])
+            for i, term_i in enumerate(terms):
+                for j in range(i + 1, len(terms)):
+                    if not commutes_pair(term_i, terms[j]):
+                        edges.append((i, j))
+    else:
+        functions = {}  # (type_i, type_j) -> commutes function, filled on first use
+        for i, term_i in enumerate(terms):
+            type_i = types[i]
+            for j in range(i + 1, len(terms)):
+                type_pair = (type_i, types[j])
+                commutes_pair = functions.get(type_pair)
+                if commutes_pair is None:
+                    commutes_pair = functions[type_pair] = commutes_function(*type_pair)
+                if not commutes_pair(term_i, terms[j]):
+                    edges.append((i, j))
+
+    graph.add_edges_from(edges)
+    return graph
+
+
+def _group_evolve_greedy(terms):
+    """Order terms in groups of mutually commuting terms, found by greedy graph coloring.
+
+    Colors the graph from `_commutation_graph` with `nx.greedy_color` (default strategy), then
+    emits color 0 first, then color 1, and so on.  Within a color the terms come in the order
+    greedy_color colored them: most non-commuting partners first, ties in input order (this is
+    what the old `group_evolve_greedy` did).  E.g. XI, ZI, IZ gives XI, IZ, ZI.
+    """
+    if not terms:
+        return []
+    coloring = nx.greedy_color(_commutation_graph(terms))
+    groups = [[] for _ in range(max(coloring.values()) + 1)]
+    for index, color in coloring.items():
+        groups[color].append(terms[index])
+    return [term for group in groups for term in group]
+
+
 # Ordering method name -> function taking a list of non-identity terms and returning them ordered.
-# To add a method, add an entry here.  (The group_evolve methods will be added the same way.)
+# To add a method, add an entry here.  (group_evolve_xyz will be added the same way.)
 # `None` is the "keep input order" method.  "magnitude" is an alias of "magnitude_descending", kept
 # for backwards compatibility.
 _TERM_ORDERING_METHODS = {
@@ -284,6 +339,7 @@ _TERM_ORDERING_METHODS = {
     "magnitude_ascending": _key_ordered(lambda term: term.spectral_norm()),
     "magnitude": _key_ordered(lambda term: term.spectral_norm(), reverse=True),
     "lexicographical": _key_ordered(lambda term: term.operator_key()),
+    "group_evolve_greedy": _group_evolve_greedy,
 }
 
 
@@ -296,7 +352,8 @@ def reorder_terms(terms, ordering_method):
 
     Methods: None (input order), "magnitude_descending" (largest spectral norm first),
     "magnitude_ascending", "magnitude" (alias of "magnitude_descending"), and "lexicographical"
-    (by `operator_key()`).  E.g. terms 0.3 XI, -1.2 ZZ, 0.7 IZ with "magnitude" give ZZ, IZ, XI.
+    (by `operator_key()`), and "group_evolve_greedy" (groups of mutually commuting terms, see
+    `_group_evolve_greedy`).  E.g. terms 0.3 XI, -1.2 ZZ, 0.7 IZ with "magnitude" give ZZ, IZ, XI.
 
     Raises ValueError for an unknown method and TypeError if an element is not a `BaseTerm`.
     """
