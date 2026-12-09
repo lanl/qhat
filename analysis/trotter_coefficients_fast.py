@@ -1,10 +1,17 @@
 """
 Fast implementation for Trotter error coefficient estimation.
 
-Based on: Childs et al., "Theory of Trotter Error" (arXiv:1912.08854v3)
+Based on: Childs, Su, Tran, Wiebe, Zhu, "A Theory of Trotter Error"
+(arXiv:1912.08854v3), Eqs. (145) and (152).
+
+The paper keeps the inner sums inside the norm, e.g.
+||[sum_{g2>g1} H_g2, H_g1]||.  Here the triangle inequality is applied to those
+inner sums too, giving sums of norms of single-Pauli commutators.  This is a
+valid but looser bound, and it is what C1, C21 and C22 below compute.
 
 Key optimizations:
-1. Binary encoding of Pauli strings (X=(1,0), Y=(1,1), Z=(0,1), I=(0,0))
+1. Binary encoding of Pauli strings (X=(1,0), Y=(1,1), Z=(0,1), I=(0,0)),
+   stored as (N, W) uint64 word arrays (W = ceil(n_qubits/64), no qubit limit)
 2. NumPy vectorization for batch operations
 3. Numba JIT compilation with parallel processing (prange)
 4. Bitwise operations for anticommutation checks
@@ -122,31 +129,83 @@ PAULI_X = 1
 PAULI_Y = 2
 PAULI_Z = 3
 
+WORD_BITS = 64
+_WORD_MASK = (1 << WORD_BITS) - 1
+
+
+def num_words(n_qubits):
+    """Number of uint64 words needed for n_qubits bits (at least 1)."""
+    return max(1, -(-n_qubits // WORD_BITS))
+
+
 def encode_pauli_string(pauli_key, n_qubits):
     """
-    Encode a Pauli string (tuple of (qubit, op) pairs) into two integer arrays.
+    Encode a Pauli string (tuple of (qubit, op) pairs) into two uint64 word arrays.
+
+    Qubit q is bit q % 64 of word q // 64, so any number of qubits works.
 
     Args:
         pauli_key: tuple of (qubit, operator) pairs
-        n_qubits: total number of qubits
+        n_qubits: total number of qubits (sets the number of words W)
 
     Returns:
-        x_bits, z_bits: Two bit arrays representing the Pauli string
+        x_bits, z_bits: uint64 arrays of length W = ceil(n_qubits / 64), at least 1
         (X = (1,0), Y = (1,1), Z = (0,1), I = (0,0))
+
+    Example:
+        'X0 Y64' with n_qubits=65 -> x = [1, 1], z = [0, 1]
     """
-    x_bits = 0
-    z_bits = 0
+    x_int = 0
+    z_int = 0
 
     for qubit, op in pauli_key:
+        if not 0 <= qubit < n_qubits:
+            raise ValueError(f"Qubit index {qubit} is outside 0..{n_qubits - 1}.")
         if op == 'X':
-            x_bits |= (1 << qubit)
+            x_int |= (1 << qubit)
         elif op == 'Y':
-            x_bits |= (1 << qubit)
-            z_bits |= (1 << qubit)
+            x_int |= (1 << qubit)
+            z_int |= (1 << qubit)
         elif op == 'Z':
-            z_bits |= (1 << qubit)
+            z_int |= (1 << qubit)
 
+    W = num_words(n_qubits)
+    x_bits = np.array([(x_int >> (WORD_BITS * w)) & _WORD_MASK for w in range(W)],
+                      dtype=np.uint64)
+    z_bits = np.array([(z_int >> (WORD_BITS * w)) & _WORD_MASK for w in range(W)],
+                      dtype=np.uint64)
     return x_bits, z_bits
+
+
+@njit(inline='always')
+def _parity64(v):
+    """Parity (0 or 1, uint64) of the set bits of a uint64, by xor-folding."""
+    v ^= v >> np.uint64(32)
+    v ^= v >> np.uint64(16)
+    v ^= v >> np.uint64(8)
+    v ^= v >> np.uint64(4)
+    v ^= v >> np.uint64(2)
+    v ^= v >> np.uint64(1)
+    return v & np.uint64(1)
+
+
+@njit(inline='always')
+def _symplectic_rows(x, z, a, b):
+    """
+    XOR over all words of (x_a & z_b) ^ (z_a & x_b) for rows a, b of the (N, W)
+    arrays x, z.  Rows a and b anticommute iff the parity of its popcount is odd;
+    parities add under XOR, so these values can be XOR-ed before one _parity64.
+    """
+    acc = (x[a, 0] & z[b, 0]) ^ (z[a, 0] & x[b, 0])
+    for w in range(1, x.shape[1]):
+        acc ^= (x[a, w] & z[b, w]) ^ (z[a, w] & x[b, w])
+    return acc
+
+
+@njit(inline='always')
+def _anticommute_rows(x, z, a, b):
+    """1 (uint64) if rows a and b anticommute, else 0."""
+    return _parity64(_symplectic_rows(x, z, a, b))
 
 
 @njit
@@ -154,66 +213,17 @@ def pauli_anticommute(x1, z1, x2, z2):
     """
     Check if two Pauli strings anticommute using bitwise operations.
 
-    Two Pauli strings anticommute if the number of positions where
-    they both have non-identity, non-equal operators is odd.
-
     Args:
-        x1, z1: X and Z bits for first Pauli string
-        x2, z2: X and Z bits for second Pauli string
+        x1, z1: length-W uint64 X and Z words of the first Pauli string
+        x2, z2: length-W uint64 X and Z words of the second Pauli string
 
     Returns:
         True if they anticommute, False otherwise
     """
-    # Operators differ if either x-bits or z-bits differ
-    # Both are non-identity if (x|z) != 0
-    diff = ((x1 ^ x2) | (z1 ^ z2)) & (x1 | z1) & (x2 | z2)
-
-    # Count bits set in diff
-    count = 0
-    while diff:
-        count += diff & 1
-        diff >>= 1
-
-    return (count % 2) == 1
-
-
-@njit
-def compute_commutator_norm_fast(x1, z1, c1, x2, z2, c2):
-    """
-    Compute the norm of commutator [P1, P2] where P1, P2 are Pauli strings.
-
-    Returns 2*|c1*c2| if they anticommute, 0 otherwise.
-    """
-    if not pauli_anticommute(x1, z1, x2, z2):
-        return 0.0
-    return 2.0 * abs(c1 * c2)
-
-
-@njit
-def pauli_product_bits(x1, z1, x2, z2):
-    """
-    Compute the product of two Pauli strings using bitwise operations.
-    Returns (x_prod, z_prod) representing the product Pauli string.
-    Ignores phase factors.
-    """
-    # X * X = I, Z * Z = I, X * Z = Y, Z * X = Y, etc.
-    x_prod = x1 ^ x2
-    z_prod = z1 ^ z2
-
-    return x_prod, z_prod
-
-
-@njit
-def compute_nested_commutator_norm_fast(x_outer, z_outer, c_outer,
-                                        x_inner, z_inner, c_inner):
-    """
-    Compute norm of nested commutator [P_outer, P_inner].
-
-    Returns 2*|c_outer * c_inner| if they anticommute, 0 otherwise.
-    """
-    if not pauli_anticommute(x_outer, z_outer, x_inner, z_inner):
-        return 0.0
-    return 2.0 * abs(c_outer * c_inner)
+    acc = np.uint64(0)
+    for w in range(x1.shape[0]):
+        acc ^= (x1[w] & z2[w]) ^ (z1[w] & x2[w])
+    return _parity64(acc) == np.uint64(1)
 
 
 @njit(parallel=True)
@@ -222,13 +232,13 @@ def batch_compute_C1(x_bits, z_bits, coeffs, indices, N):
     Compute C1 samples in parallel for multiple random pairs.
 
     Args:
-        x_bits, z_bits: Arrays of X and Z bits for all Pauli strings
+        x_bits, z_bits: (N, W) uint64 arrays of X and Z words for all Pauli strings
         coeffs: Array of coefficients for all Pauli strings
         indices: Array of (i, j) pairs to sample
         N: number of Pauli strings
 
     Returns:
-        Array of norm values for each pair
+        Array of norm values 2*|c_i*c_j| (0 if the strings commute) for each pair
     """
     n_samples = len(indices)
     norms = np.zeros(n_samples)
@@ -236,10 +246,8 @@ def batch_compute_C1(x_bits, z_bits, coeffs, indices, N):
     for idx in prange(n_samples):
         i = indices[idx, 0]
         j = indices[idx, 1]
-        norms[idx] = compute_commutator_norm_fast(
-            x_bits[i], z_bits[i], coeffs[i],
-            x_bits[j], z_bits[j], coeffs[j]
-        )
+        if _anticommute_rows(x_bits, z_bits, i, j):
+            norms[idx] = 2.0 * abs(coeffs[i] * coeffs[j])
 
     return norms
 
@@ -249,8 +257,12 @@ def batch_compute_C21(x_bits, z_bits, coeffs, indices, N):
     """
     Compute C21 samples in parallel for multiple random triples (i, j, k).
 
+    [H_i, [H_j, H_k]] is nonzero iff H_j, H_k anticommute and H_i anticommutes
+    with the product string P_j P_k.  H_i anticommutes with P_j P_k iff it
+    anticommutes with exactly one of P_j, P_k, so no product is formed.
+
     Returns:
-        Array of nested commutator norms for [H_i, [H_j, H_k]]
+        Array of nested commutator norms 4*|c_i c_j c_k| (or 0)
     """
     n_samples = len(indices)
     norms = np.zeros(n_samples)
@@ -260,21 +272,11 @@ def batch_compute_C21(x_bits, z_bits, coeffs, indices, N):
         j = indices[idx, 1]
         k = indices[idx, 2]
 
-        # First compute inner commutator [H_j, H_k]
-        if not pauli_anticommute(x_bits[j], z_bits[j], x_bits[k], z_bits[k]):
-            norms[idx] = 0.0
-            continue
-
-        # Product of H_j and H_k
-        x_inner, z_inner = pauli_product_bits(x_bits[j], z_bits[j],
-                                              x_bits[k], z_bits[k])
-        c_inner = 2.0 * coeffs[j] * coeffs[k]
-
-        # Now compute nested commutator norm
-        norms[idx] = compute_nested_commutator_norm_fast(
-            x_bits[i], z_bits[i], coeffs[i],
-            x_inner, z_inner, c_inner
-        )
+        if _parity64(_symplectic_rows(x_bits, z_bits, j, k)):
+            acc = (_symplectic_rows(x_bits, z_bits, i, j)
+                   ^ _symplectic_rows(x_bits, z_bits, i, k))
+            if _parity64(acc):
+                norms[idx] = 4.0 * abs(coeffs[i] * coeffs[j] * coeffs[k])
 
     return norms
 
@@ -284,8 +286,11 @@ def batch_compute_C22(x_bits, z_bits, coeffs, indices, N):
     """
     Compute C22 samples in parallel for multiple random pairs (k, j).
 
+    [H_k, [H_k, H_j]] is nonzero iff H_k, H_j anticommute; then H_k
+    anticommutes with P_k P_j automatically (i == k case of the C21 rule).
+
     Returns:
-        Array of nested commutator norms for [H_k, [H_k, H_j]]
+        Array of nested commutator norms 4*|c_k|^2*|c_j| (or 0)
     """
     n_samples = len(indices)
     norms = np.zeros(n_samples)
@@ -294,21 +299,8 @@ def batch_compute_C22(x_bits, z_bits, coeffs, indices, N):
         k = indices[idx, 0]
         j = indices[idx, 1]
 
-        # First compute inner commutator [H_k, H_j]
-        if not pauli_anticommute(x_bits[k], z_bits[k], x_bits[j], z_bits[j]):
-            norms[idx] = 0.0
-            continue
-
-        # Product of H_k and H_j
-        x_inner, z_inner = pauli_product_bits(x_bits[k], z_bits[k],
-                                              x_bits[j], z_bits[j])
-        c_inner = 2.0 * coeffs[k] * coeffs[j]
-
-        # Now compute nested commutator norm with H_k
-        norms[idx] = compute_nested_commutator_norm_fast(
-            x_bits[k], z_bits[k], coeffs[k],
-            x_inner, z_inner, c_inner
-        )
+        if _anticommute_rows(x_bits, z_bits, k, j):
+            norms[idx] = 4.0 * abs(coeffs[k] * coeffs[k] * coeffs[j])
 
     return norms
 
@@ -321,26 +313,36 @@ def preprocess_pauli_terms(pauli_terms):
         pauli_terms: List of QubitOperator terms
 
     Returns:
-        x_bits, z_bits, coeffs, n_qubits
+        x_bits, z_bits, coeffs, n_qubits, where x_bits and z_bits are (N, W)
+        uint64 arrays with W = ceil(n_qubits / 64) (at least 1); qubit q is bit
+        q % 64 of word q // 64.
+
+    Raises:
+        ValueError: If a term does not hold exactly one Pauli string.
     """
     N = len(pauli_terms)
 
     # Find maximum qubit index
     n_qubits = 0
-    for term in pauli_terms:
-        key = list(term.terms.keys())[0]
+    for idx, term in enumerate(pauli_terms):
+        if len(term.terms) != 1:
+            raise ValueError(
+                f"Term {idx} has {len(term.terms)} Pauli strings; "
+                f"each term must be a single Pauli string with a coefficient."
+            )
+        key = next(iter(term.terms))
         if key:  # non-empty
             max_qubit = max(q for q, _ in key)
             n_qubits = max(n_qubits, max_qubit + 1)
 
     # Encode all Pauli strings
-    x_bits = np.zeros(N, dtype=np.int64)
-    z_bits = np.zeros(N, dtype=np.int64)
+    W = num_words(n_qubits)
+    x_bits = np.zeros((N, W), dtype=np.uint64)
+    z_bits = np.zeros((N, W), dtype=np.uint64)
     coeffs = np.zeros(N, dtype=np.complex128)
 
     for i, term in enumerate(pauli_terms):
-        key = list(term.terms.keys())[0]
-        coeff = list(term.terms.values())[0]
+        (key, coeff), = term.terms.items()
 
         x_bits[i], z_bits[i] = encode_pauli_string(key, n_qubits)
         coeffs[i] = coeff
@@ -372,11 +374,11 @@ def should_use_exact_tracking(N, time_budget=None, memory_limit_mb=None, through
 
     # Compute combination counts
     c1_count = N * (N - 1) // 2
-    c21_count = N * (N - 1) * (N - 2) // 6  # C(N, 3) - number of ways to choose 3 items from N
+    c21_count = _count_c21_triples(N)  # ordered (i, j) above each k: sum_m m^2
     c22_count = N * (N - 1) // 2
 
-    # Memory check (12 bytes per triple for set overhead, 8 per pair)
-    estimated_memory_mb = (c1_count * 8 + c21_count * 12 + c22_count * 8) / (1024**2)
+    # Memory check: an int64 index array costs 24 bytes per triple, 16 per pair
+    estimated_memory_mb = (c1_count * 16 + c21_count * 24 + c22_count * 16) / (1024**2)
     if estimated_memory_mb > memory_limit_mb:
         return False
 
@@ -396,6 +398,36 @@ def should_use_exact_tracking(N, time_budget=None, memory_limit_mb=None, through
         return False
 
     return True
+
+
+def _count_c21_triples(N):
+    """Number of (i, j, k) with i > k, j > k (ordered, i == j allowed): sum_{m=1}^{N-1} m^2."""
+    if N < 2:
+        return 0
+    N = int(N)  # exact Python int; a numpy int64 would overflow near N ~ 3e6
+    return (N - 1) * N * (2 * N - 1) // 6
+
+
+def _build_c21_k_cdf(N):
+    """Cumulative distribution over k in [0, N-2], with P(k) proportional to (N-1-k)^2.
+
+    Built once per run so each batch draw is O(batch_size log N), not O(N).
+    Example: N=3 -> weights [4, 1] -> cdf [0.8, 1.0].
+    """
+    # float64 weights: int64 (N-1-k)^2 summed over k overflows near N ~ 3e6
+    k_counts = (N - 1 - np.arange(N - 1, dtype=np.float64)) ** 2
+    cdf = np.cumsum(k_counts)
+    return cdf / cdf[-1]
+
+
+def _draw_c21_k(cdf, size):
+    """Draw `size` values of k from a CDF built by _build_c21_k_cdf.
+
+    side='right' makes each k occur with probability cdf[k] - cdf[k-1];
+    the clamp guards against cdf[-1] < 1 from floating-point rounding.
+    """
+    k = np.searchsorted(cdf, np.random.random(size), side='right')
+    return np.minimum(k, len(cdf) - 1).astype(np.int64)
 
 
 def generate_all_pairs(N):
@@ -421,26 +453,28 @@ def generate_all_pairs(N):
 
 def generate_all_triples(N):
     """
-    Generate all unique triples (i, j, k) with k < i and k < j.
+    Generate all ordered triples (i, j, k) with i > k and j > k (i == j allowed).
+
+    [H_i, [H_j, H_k]] is not symmetric in i and j, so both orders are listed.
 
     Args:
         N: Number of terms
 
     Returns:
-        Array of shape (total_count, 3) with all triples
+        Array of shape (sum_{m=1}^{N-1} m^2, 3), columns (i, j, k)
     """
-    # Count total first - this is C(N, 3)
-    total_count = N * (N - 1) * (N - 2) // 6
+    total_count = _count_c21_triples(N)
     indices = np.empty((total_count, 3), dtype=np.int64)
 
     idx = 0
     for k in range(N - 1):
-        for i in range(k + 1, N):
-            for j in range(i + 1, N):
-                indices[idx, 0] = i
-                indices[idx, 1] = j
-                indices[idx, 2] = k
-                idx += 1
+        m = N - k - 1
+        above = np.arange(k + 1, N, dtype=np.int64)
+        block = slice(idx, idx + m * m)
+        indices[block, 0] = np.repeat(above, m)
+        indices[block, 1] = np.tile(above, m)
+        indices[block, 2] = k
+        idx += m * m
     return indices
 
 
@@ -516,7 +550,7 @@ def compute_C1_exact(x_bits, z_bits, coeffs, N, batch_size):
                    Larger batches are more efficient but give less frequent progress updates.
 
     Returns:
-        Exact value of C1 = Σᵢ<ⱼ ||[Hᵢ, Hⱼ]||
+        Exact value of C1 = Σₖ<ⱼ ||[Hⱼ, Hₖ]||
     """
     return _compute_exact_generic(
         x_bits, z_bits, coeffs, N, batch_size,
@@ -529,13 +563,13 @@ def compute_C1_exact(x_bits, z_bits, coeffs, N, batch_size):
 
 def compute_C21_exact(x_bits, z_bits, coeffs, N, batch_size):
     """
-    Compute C21 exactly by enumerating all triples deterministically.
+    Compute C21 exactly by enumerating all ordered triples deterministically.
 
     Args:
         batch_size: Batch size for computation. If None, uses EXACT_COMPUTATION_BATCH_SIZE.
 
     Returns:
-        Exact value of C21 = Σₖ<ᵢ,ₖ<ⱼ ||[Hᵢ, [Hⱼ, Hₖ]]||
+        Exact value of C21 = Σₖ Σ_{i>k, j>k} ||[Hᵢ, [Hⱼ, Hₖ]]|| (ordered i, j; i == j included)
     """
     return _compute_exact_generic(
         x_bits, z_bits, coeffs, N, batch_size,
@@ -570,7 +604,7 @@ def trotter_error_estimator_fast(pauli_terms, time_limit,
     """
     Fast Monte Carlo estimation of nested commutator norms with exact computation for small systems.
 
-    Reference: Childs et al., "Theory of Trotter Error" (arXiv:1912.08854v3)
+    Reference: Childs, Su, Tran, Wiebe, Zhu, "A Theory of Trotter Error" (arXiv:1912.08854v3)
 
     This is an optimized version of trotter_error_estimator that uses:
     - Binary encoding for Pauli strings
@@ -580,12 +614,17 @@ def trotter_error_estimator_fast(pauli_terms, time_limit,
     - Early termination with exact results when all combinations are sampled
 
     For first-order formulas (Equation 145):
-      Error ≤ (t²/2) * C1, where C1 = Σᵢ<ⱼ ||[Hᵢ, Hⱼ]||
+      Error ≤ (t²/2) * C1, where C1 = Σₖ<ⱼ ||[Hⱼ, Hₖ]||
 
     For second-order formulas (Equation 152):
       Error ≤ (t³/12) * C21 + (t³/24) * C22, where
-      C21 = Σₖ<ᵢ,ₖ<ⱼ ||[Hᵢ, [Hⱼ, Hₖ]]||  (all triples with k < i and k < j)
-      C22 = Σₖ<ⱼ ||[Hₖ, [Hₖ, Hⱼ]]||       (all pairs with k < j)
+      C21 = Σₖ Σ_{i>k, j>k} ||[Hᵢ, [Hⱼ, Hₖ]]||  (ordered (i, j), i == j included;
+                                                 (N-k-1)² triples per k)
+      C22 = Σₖ<ⱼ ||[Hₖ, [Hₖ, Hⱼ]]||              (all pairs with k < j)
+
+    The paper keeps the inner sums (e.g. Σ_{j>k} Hⱼ) inside the norm; here the
+    triangle inequality is applied to them as well (a valid, looser bound),
+    which is why i and j range independently.
 
     Args:
         pauli_terms: List of QubitOperator terms
@@ -611,15 +650,18 @@ def trotter_error_estimator_fast(pauli_terms, time_limit,
     """
     N = len(pauli_terms)
 
+    if mode not in ['monte_carlo', 'exact']:
+        raise ValueError(f"Invalid mode '{mode}'. Must be 'monte_carlo' or 'exact'.")
+
     # Preprocessing (shared by all paths)
     logger.verbose(f"Preprocessing {N} Pauli terms...")
     start_prep = time.time()
     x_bits, z_bits, coeffs, n_qubits = preprocess_pauli_terms(pauli_terms)
     logger.verbose(f"  Preprocessing done in {time.time() - start_prep:.3f}s ({n_qubits} qubits)")
 
-    # Validate mode parameter
-    if mode not in ['monte_carlo', 'exact']:
-        raise ValueError(f"Invalid mode '{mode}'. Must be 'monte_carlo' or 'exact'.")
+    # Fewer than two terms: no commutators
+    if N < 2:
+        return 0.0, 0.0
 
     # Feasibility check (used by multiple paths)
     is_exact_feasible = should_use_exact_tracking(N, time_limit)
@@ -665,12 +707,11 @@ def _compute_exact_path(x_bits, z_bits, coeffs, N, batch_size):
     # Warmup JIT
     logger.verbose(f"Warming up Numba JIT compilation...")
     if N >= 2:
-        dummy_indices = np.array([[0, 1]], dtype=np.int64)
-        batch_compute_C1(x_bits, z_bits, coeffs, dummy_indices, N)
-        if N >= 3:
-            dummy_indices_3 = np.array([[0, 1, 2]], dtype=np.int64)
-            batch_compute_C21(x_bits, z_bits, coeffs, dummy_indices_3, N)
-            batch_compute_C22(x_bits, z_bits, coeffs, dummy_indices[:, [0, 1]], N)
+        dummy_pair = np.array([[0, 1]], dtype=np.int64)
+        dummy_triple = np.array([[1, 1, 0]], dtype=np.int64)
+        batch_compute_C1(x_bits, z_bits, coeffs, dummy_pair, N)
+        batch_compute_C21(x_bits, z_bits, coeffs, dummy_triple, N)
+        batch_compute_C22(x_bits, z_bits, coeffs, dummy_pair, N)
     logger.verbose(f"  Warmup complete")
 
     # Compute exactly
@@ -708,22 +749,21 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
 
         # Compute total combinations for completion check
         total_c1 = N * (N - 1) // 2
-        total_c21 = N * (N - 1) * (N - 2) // 6  # C(N, 3)
+        total_c21 = _count_c21_triples(N)  # ordered (i, j) above each k
         total_c22 = N * (N - 1) // 2
 
     # Warmup: trigger Numba JIT compilation before timing
     logger.verbose(f"Warming up Numba JIT compilation...")
     if N >= 2:
-        dummy_indices = np.array([[0, 1]], dtype=np.int64)
-        batch_compute_C1(x_bits, z_bits, coeffs, dummy_indices, N)
-        if N >= 3:
-            dummy_indices_3 = np.array([[0, 1, 2]], dtype=np.int64)
-            batch_compute_C21(x_bits, z_bits, coeffs, dummy_indices_3, N)
-            batch_compute_C22(x_bits, z_bits, coeffs, dummy_indices[:, [0, 1]], N)
+        dummy_pair = np.array([[0, 1]], dtype=np.int64)
+        dummy_triple = np.array([[1, 1, 0]], dtype=np.int64)
+        batch_compute_C1(x_bits, z_bits, coeffs, dummy_pair, N)
+        batch_compute_C21(x_bits, z_bits, coeffs, dummy_triple, N)
+        batch_compute_C22(x_bits, z_bits, coeffs, dummy_pair, N)
     logger.verbose(f"  Warmup complete")
 
     # ---------------------------
-    # Estimate C1 = sum_{i<j} ||[H_i, H_j]||
+    # Estimate C1 = sum_{k<j} ||[H_j, H_k]||
     # ---------------------------
     logger.verbose(f"Estimating C1 with batch_size={batch_size}...")
     C1_sum = 0.0
@@ -774,74 +814,61 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
             logger.verbose(f"    (Sampled {len(seen_c1)}/{total_c1} unique pairs, {100*len(seen_c1)/total_c1:.1f}% coverage)")
 
     # ---------------------------
-    # Estimate C21 = sum_{k<j, k<i} ||[H_i, [H_j, H_k]]||
+    # Estimate C21 = sum_k sum_{i>k, j>k} ||[H_i, [H_j, H_k]]||  (ordered, i == j allowed)
     # ---------------------------
     logger.verbose(f"Estimating C21 with batch_size={batch_size}...")
     C21_sum = 0.0
     samples_C21 = 0
     start_time = time.time()
 
-    # Need at least 3 terms for triples
-    if N < 3:
-        C21_est = 0.0
-        logger.verbose(f"  C21 estimation: N={N} too small for triples, C21=0")
-    else:
-        while time.time() - start_time < time_limit / 3:
-            # Generate random triples (i, j, k) with k < i and k < j
-            # Only sample k values that allow at least 2 choices above them
-            k_vals = np.random.randint(0, max(1, N - 2), size=batch_size)
+    total_C21 = _count_c21_triples(N)
+    # Number of (i, j) choices for each k is (N-k-1)^2; draw k in proportion
+    k_cdf = _build_c21_k_cdf(N) if N >= 2 else None
+    while time.time() - start_time < time_limit / 3:
+        # Uniform over all ordered triples: k with probability proportional
+        # to its number of (i, j) choices, then i and j independently
+        # uniform on [k+1, N)
+        k_vals = _draw_c21_k(k_cdf, batch_size)
+        valid_ranges = N - k_vals - 1
+        i_vals = k_vals + 1 + np.random.randint(0, valid_ranges)
+        j_vals = k_vals + 1 + np.random.randint(0, valid_ranges)
 
-            # For each k, sample two distinct indices from {k+1, ..., N-1}
-            # Vectorized approach: sample i and j independently, then ensure distinctness
-            valid_ranges = N - k_vals - 1
+        indices = np.column_stack([i_vals, j_vals, k_vals])
 
-            # Sample first index i from [k+1, N)
-            i_offsets = np.random.randint(0, valid_ranges, dtype=np.int64)
-            i_vals = k_vals + 1 + i_offsets
+        # Compute nested norms in parallel
+        norms = batch_compute_C21(x_bits, z_bits, coeffs, indices, N)
 
-            # Sample second index j from [k+1, N) \ {i}
-            # Use rejection sampling trick: sample from [0, valid_range-1), then adjust
-            j_offsets = np.random.randint(0, valid_ranges - 1, dtype=np.int64)
-            j_offsets = np.where(j_offsets >= i_offsets, j_offsets + 1, j_offsets)
-            j_vals = k_vals + 1 + j_offsets
+        C21_sum += np.sum(norms)
+        samples_C21 += len(indices)
 
-            indices = np.column_stack([i_vals, j_vals, k_vals])
+        # Track exact values if enabled
+        if use_tracking:
+            for idx in range(len(indices)):
+                i, j, k = int(indices[idx, 0]), int(indices[idx, 1]), int(indices[idx, 2])
+                # [H_i, [H_j, H_k]] is not symmetric in i, j: key on the ordered triple
+                triple = (i, j, k)
+                if triple not in seen_c21:
+                    seen_c21.add(triple)
+                    c21_values[triple] = norms[idx]
 
-            # Compute nested norms in parallel
-            norms = batch_compute_C21(x_bits, z_bits, coeffs, indices, N)
-
-            C21_sum += np.sum(norms)
-            samples_C21 += len(indices)
-
-            # Track exact values if enabled
-            if use_tracking:
-                for idx in range(len(indices)):
-                    i, j, k = int(indices[idx, 0]), int(indices[idx, 1]), int(indices[idx, 2])
-                    # Canonical form: k is smallest, then sort i and j
-                    triple = (k, min(i, j), max(i, j))
-                    if triple not in seen_c21:
-                        seen_c21.add(triple)
-                        c21_values[triple] = norms[idx]
-
-                # Check if we've seen all triples
-                if len(seen_c21) == total_c21:
-                    C21_exact = sum(c21_values.values())
-                    logger.verbose(f"  C21 EXACT: All {total_c21} triples sampled in {time.time() - start_time:.3f}s")
-                    logger.verbose(f"  C21 exact value: {C21_exact:.6f}")
-                    C21_est = C21_exact
-                    break
-
-            if time.time() - start_time >= time_limit / 3:
+            # Check if we've seen all triples
+            if len(seen_c21) == total_c21:
+                C21_exact = sum(c21_values.values())
+                logger.verbose(f"  C21 EXACT: All {total_c21} triples sampled in {time.time() - start_time:.3f}s")
+                logger.verbose(f"  C21 exact value: {C21_exact:.6f}")
+                C21_est = C21_exact
                 break
 
-        if not use_tracking or len(seen_c21) < total_c21:
-            total_C21 = N * (N - 1) * (N - 2) // 6  # C(N, 3)
-            C21_est = C21_sum * (total_C21 / samples_C21) if samples_C21 > 0 else 0.0
-            logger.verbose(f"  C21 estimation: {samples_C21} samples in {time.time() - start_time:.3f}s")
-            logger.verbose(f"  C21 estimate: {C21_est:.6f}")
+        if time.time() - start_time >= time_limit / 3:
+            break
 
-            if use_tracking:
-                logger.verbose(f"    (Sampled {len(seen_c21)}/{total_c21} unique triples, {100*len(seen_c21)/total_c21:.1f}% coverage)")
+    if not use_tracking or len(seen_c21) < total_c21:
+        C21_est = C21_sum * (total_C21 / samples_C21) if samples_C21 > 0 else 0.0
+        logger.verbose(f"  C21 estimation: {samples_C21} samples in {time.time() - start_time:.3f}s")
+        logger.verbose(f"  C21 estimate: {C21_est:.6f}")
+
+        if use_tracking:
+            logger.verbose(f"    (Sampled {len(seen_c21)}/{total_c21} unique triples, {100*len(seen_c21)/total_c21:.1f}% coverage)")
 
     # ---------------------------
     # Estimate C22 = sum_{k<j} ||[H_k, [H_k, H_j]]||
@@ -852,10 +879,12 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
     start_time = time.time()
 
     while time.time() - start_time < time_limit / 3:
-        # Generate random pairs (k, j) with k < j
-        k_vals = np.random.randint(0, max(1, N - 1), size=batch_size)
-        # Vectorized: for each k, sample j from [k+1, N)
-        j_vals = k_vals + 1 + np.random.randint(0, N - 1 - k_vals, dtype=np.int64)
+        # Uniform random pair, ordered so that k < j
+        a_vals = np.random.randint(0, N, size=batch_size)
+        b_vals = np.random.randint(0, N - 1, size=batch_size)
+        b_vals = np.where(b_vals >= a_vals, b_vals + 1, b_vals)
+        k_vals = np.minimum(a_vals, b_vals)
+        j_vals = np.maximum(a_vals, b_vals)
 
         indices = np.column_stack([k_vals, j_vals])
 

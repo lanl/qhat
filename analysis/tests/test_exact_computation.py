@@ -40,8 +40,9 @@ def test_generate_pairs():
 def test_generate_triples():
     """Test deterministic triple generation."""
     triples = generate_all_triples(5)
-    expected = sum(range(4))  # k=0: 6, k=1: 3, k=2: 1, k=3: 0 = 10
-    assert len(triples) == 10, f"Expected 10 triples, got {len(triples)}"
+    # Ordered (i, j) with i, j > k, i == j allowed (the commutator is not symmetric
+    # in i, j): k=0: 4^2=16, k=1: 3^2=9, k=2: 2^2=4, k=3: 1 -> 30 (was C(5,3)=10)
+    assert len(triples) == 30, f"Expected 30 triples, got {len(triples)}"
     print("✓ Test passed: generate_all_triples")
 
 
@@ -53,8 +54,9 @@ def test_two_anticommuting_paulis():
     """
     H = X₀ + Y₀
 
-    Expected: C1 = 2, C21 = 0, C22 = 4
-    Therefore: C1_est = 1.0, C2_est = 1/6
+    Expected: C1 = 2, C21 = 4 (only i = j = Y: ||[Y,[Y,X]]|| = 4), C22 = 4
+    Therefore: C1_est = 1.0, C2_est = 4/12 + 4/24 = 0.5
+    (C21 used to be 0 because i == j was excluded.)
     """
     H1 = QubitOperator('X0', 1.0)
     H2 = QubitOperator('Y0', 1.0)
@@ -64,7 +66,7 @@ def test_two_anticommuting_paulis():
     c1_auto, c2_auto = trotter_error_estimator_fast(terms, 60, mode='monte_carlo', auto_exact=True)
 
     expected_c1 = 1.0
-    expected_c2 = 1.0/6.0
+    expected_c2 = 0.5
 
     assert abs(c1_ex - expected_c1) < 1e-10, f"Exact C1: got {c1_ex}, expected {expected_c1}"
     assert abs(c2_ex - expected_c2) < 1e-10, f"Exact C2: got {c2_ex}, expected {expected_c2}"
@@ -78,8 +80,11 @@ def test_three_mutually_anticommuting():
     """
     H = X₀ + Y₀ + Z₀
 
-    Expected: C1 = 6, C21 = 0, C22 = 12
-    Therefore: C1_est = 3.0, C2_est = 0.5
+    Expected: C1 = 6, C22 = 12 (three pairs, each 4).
+    C21: nonzero only for i = j: (1,1,0), (2,2,0), (2,2,1), each 4 -> 12;
+    mixed (i != j) triples vanish since [Z,X] ~ Y commutes with Y, etc.
+    Therefore: C1_est = 3.0, C2_est = 12/12 + 12/24 = 1.5
+    (previously C21 = 0 because i == j was excluded, giving 0.5)
     """
     H1 = QubitOperator('X0', 1.0)
     H2 = QubitOperator('Y0', 1.0)
@@ -89,7 +94,7 @@ def test_three_mutually_anticommuting():
     c1_ex, c2_ex = trotter_error_estimator_fast(terms, 10, mode='exact')
 
     expected_c1 = 3.0
-    expected_c2 = 0.5
+    expected_c2 = 1.5
 
     assert abs(c1_ex - expected_c1) < 1e-10, f"C1: got {c1_ex}, expected {expected_c1}"
     assert abs(c2_ex - expected_c2) < 1e-10, f"C2: got {c2_ex}, expected {expected_c2}"
@@ -119,8 +124,9 @@ def test_non_unit_coefficients():
     """
     H = 2X₀ + 3Y₀
 
-    Expected: C1 = 12, C22 = 48
-    Therefore: C1_est = 6.0, C2_est = 2.0
+    Expected: C1 = 12, C21 = 4*3^2*2 = 72 (i = j = Y), C22 = 4*2^2*3 = 48
+    Therefore: C1_est = 6.0, C2_est = 72/12 + 48/24 = 8.0
+    (previously 2.0 because the i == j term was excluded)
     """
     H1 = QubitOperator('X0', 2.0)
     H2 = QubitOperator('Y0', 3.0)
@@ -129,7 +135,7 @@ def test_non_unit_coefficients():
     c1_ex, c2_ex = trotter_error_estimator_fast(terms, 10, mode='exact')
 
     expected_c1 = 6.0
-    expected_c2 = 2.0
+    expected_c2 = 8.0
 
     assert abs(c1_ex - expected_c1) < 1e-10, f"C1: got {c1_ex}, expected {expected_c1}"
     assert abs(c2_ex - expected_c2) < 1e-10, f"C2: got {c2_ex}, expected {expected_c2}"
