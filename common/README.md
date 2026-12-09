@@ -180,9 +180,3 @@ pytest common/tests/test_partial_randomization.py -v                 # 40 tests
 | `bosons_binary.py` | ⚠️ None | Production use |
 | `QPE_Kitaev.py` | ⚠️ None | Exploratory |
 | `pauli_utils.py` | N/A | Utility |
-
-## Documentation
-
-For detailed documentation on Trotterization:
-- Quick guide: [`../TROTTER_IMPLEMENTATION.md`](../TROTTER_IMPLEMENTATION.md)
-- Comprehensive guide: [`TROTTERIZATION.md`](TROTTERIZATION.md)
