@@ -22,7 +22,7 @@ from pyLIQTR.BlockEncodings.PauliStringLCU import PauliStringLCU as PyLIQTRPauli
 from pyLIQTR.ProblemInstances.ChemicalHamiltonian import ChemicalHamiltonian
 
 from qhat.analysis.config_types import UnitaryConfiguration
-from qhat.analysis.ordering import reorder_paulis
+from qhat.analysis.ordering import reorder_terms
 from qhat.analysis.utils import value
 from qhat.common.controls import DEFAULT_CONTROLLED_ROTATION_METHOD, DEFAULT_MULTI_CONTROL_METHOD
 from qhat.common.hermiticity import DEFAULT_RTOL, max_relative_imaginary, require_real_scalar
@@ -253,6 +253,16 @@ def encode_ramped_trotter(
         raise ValueError(f"Evolution time t/hbar must be positive, got {tevol_hbar}.")
     logger.info(f"-- using timestep = {tevol_hbar}")
 
+    # The term order is a choice of the Trotter encoding (the Hamiltonian itself is not modified).
+    # It is computed here, before the error bounds, because the second-order coefficient C2 sums
+    # over i > k and j > k and so depends on the order: the bounds must see the same order that the
+    # circuit uses.  Doing it first also makes an unsupported ordering_method fail before the
+    # expensive bounds run.
+    ordering_method = config_unitary.ordering_method
+    ordered_terms = reorder_terms(hamiltonian.terms(), ordering_method)
+    logger.info("-- term ordering: "
+                + ("input order" if ordering_method is None else str(ordering_method)))
+
     # Check if user provided manual step count
     user_provided_steps = (hasattr(config_unitary, 'trotter_steps') and
                           config_unitary.trotter_steps is not None)
@@ -315,9 +325,15 @@ def encode_ramped_trotter(
         # TODO: Terms that are not Pauli strings but contain an identity component (a nonzero
         #       spectral midpoint) are not factored out yet; they are still counted in full.
         from openfermion import QubitOperator
+        # Same conversion as `Hamiltonian.to_pauli_strings` (equal strings from different terms
+        # are summed, at the position of their first appearance), but over the ordered terms.
+        ordered_pauli_strings = {}
+        for term in ordered_terms:
+            for pstr, coeff in term.to_pauli_strings().items():
+                ordered_pauli_strings[pstr] = ordered_pauli_strings.get(pstr, 0) + coeff
         c1, c2 = trotter_error_estimator_fast(
             list(QubitOperator(pstr.to_sparse(), coeff)
-                 for pstr, coeff in hamiltonian.to_pauli_strings().items()
+                 for pstr, coeff in ordered_pauli_strings.items()
                  if not pstr.is_identity()),
             error_coeff_time_limit,
             mode=error_coeff_mode,
@@ -392,37 +408,12 @@ def encode_ramped_trotter(
         logger.info(f"-- Trotter recommendation: use {method} formula with {Nsteps} steps ({Nsteps0})")
         logger.verbose(f"-- unoptimized ramp count = {Nsteps * ramps_per_step}")
 
-    # Sort Hamiltonian terms
-    hamiltonian_terms = hamiltonian.terms()
-    # TODO: This is a temporary patch.  We need to write a new ordering method that isn't
-    #       hard-coded to Pauli strings, and then implement appropriate operations on terms.
-    # The identity is not reordered: it goes at the end of the list, and Trotterization pulls it
-    # out and applies it once.
-    from qhat.common.terms.identity_term import IdentityTerm
-    from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
-    if all(isinstance(term, (SinglePauliTerm, IdentityTerm)) for term in hamiltonian_terms):
-        # Extract the non-identity terms as {pauli_string: coefficient}
-        identity_terms = [term for term in hamiltonian_terms if isinstance(term, IdentityTerm)]
-        pauli_strings = {pstr.to_dense(): coeff
-                         for term in hamiltonian_terms
-                         if not isinstance(term, IdentityTerm)
-                         for pstr, coeff in term.to_pauli_strings().items()}
-        # Sort terms
-        pauli_strings = reorder_paulis(pauli_strings, config_unitary.ordering_method)
-        # Repack terms back to SinglePauliTerm, then add the identity
-        hamiltonian_terms = ([pauli_term(dense, coeff) for dense, coeff in pauli_strings.items()]
-                             + identity_terms)
-    else:
-        logger.warning("***TERM ORDERING WARNING***\nNot all Hamiltonian terms are of type "
-                       "SinglePauliTerm or IdentityTerm.  Unable to sort terms.  Term ordering "
-                       "controls are ignored, and default order from Hamiltonian reader is used.")
-
     from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
     tensor_contraction_method = getattr(config_unitary, 'tensor_contraction_method', None)
     multi_control_method = getattr(config_unitary, 'multi_control_method', None)
     controlled_rotation_method = getattr(config_unitary, 'controlled_rotation_method', None)
     return build_ramped_trotterized_unitary(
-            hamiltonian_terms,
+            ordered_terms,
             method,
             tevol_hbar,
             Nsteps,
