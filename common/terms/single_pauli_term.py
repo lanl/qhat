@@ -11,6 +11,22 @@ from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.spectral_data import SpectralData
 
+def pauli_bitmasks(pauli_string: PauliString) -> Tuple[int, int]:
+    """Return `(x_mask, z_mask)`, Python ints with bit q set where qubit q has an X or Y (x_mask)
+    or a Z or Y (z_mask).  Python ints have no width limit, so any number of qubits works.
+
+    E.g. "XYZ" gives x_mask = 0b011 and z_mask = 0b110.
+    """
+    x_mask = 0
+    z_mask = 0
+    for qubit, letter in pauli_string.to_sparse():
+        if letter != "Z":
+            x_mask |= 1 << qubit
+        if letter != "X":
+            z_mask |= 1 << qubit
+    return x_mask, z_mask
+
+
 @attrs.frozen(init=False, repr=False)
 class SinglePauliTerm(BaseTerm):
     """A single Pauli string as a term in a Hamiltonian.
@@ -33,6 +49,11 @@ class SinglePauliTerm(BaseTerm):
     pauli_string: PauliString
     coefficient: float
     _spectral_data: Optional[SpectralData] = attrs.field(default=None, eq=False, repr=False)
+    # Bitmasks of the Pauli string (see `pauli_bitmasks`), computed once at construction so that
+    # `commutes` is a few integer operations.  Derived from `pauli_string`, so left out of
+    # equality, hash and repr.
+    _x_mask: int = attrs.field(default=0, eq=False, repr=False)
+    _z_mask: int = attrs.field(default=0, eq=False, repr=False)
 
     def __init__(self, pauli_string, coefficient, num_qubits: Optional[int] = None,
                  with_spectral_data: bool = True):
@@ -49,7 +70,8 @@ class SinglePauliTerm(BaseTerm):
         coefficient = require_real_scalar(f"coefficient of {pauli_string}", coefficient)
         spectral_data = (
             self._compute_spectral_data(pauli_string, coefficient) if with_spectral_data else None)
-        self.__attrs_init__(pauli_string, coefficient, spectral_data)
+        x_mask, z_mask = pauli_bitmasks(pauli_string)
+        self.__attrs_init__(pauli_string, coefficient, spectral_data, x_mask, z_mask)
 
     @staticmethod
     def _compute_spectral_data(pauli_string: PauliString, coefficient: float) -> SpectralData:
