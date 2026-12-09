@@ -39,12 +39,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - Validates that all terms pairwise commute
   - Comprehensively tested
 
-- **`dense_pauli_exp.py`**: Lower-level implementation using DensePauliString and
-  DensePauliExponential. Provides helper functions for working with Cirq gates and Qualtran bloqs.
-  - Used by the removed original Trotter implementation; now only by tests
-  - Contains utility functions for register manipulation
-  - ⚠️ **Minimal test coverage** (only example scripts, not proper unit tests)
-
 ## Trotterization
 
 ### Modern Implementation (Recommended)
@@ -153,16 +147,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   - `analytical_evolution()`: Computes analytical time evolution for validation
   - Used across multiple modules to ensure consistent validation and testing
 
-## Example/Development Files
-
-These files are examples or development test scripts, not production code:
-
-- **`tests/test_dps.py`**: Example/test script for DensePauliString and DensePauliExponential
-- **`tests/test_trotter_resources.py`**: Example/test script for the flattened Trotter implementation
-
-⚠️ **Note:** These are not proper unit tests: they run as part of the test suite but make no
-assertions, so they only check that the code runs without raising an exception.
-
 ## Testing
 
 Modules with comprehensive test coverage have corresponding test files:
@@ -192,7 +176,6 @@ pytest common/tests/test_partial_randomization.py -v                 # 40 tests
 | `rte.py` | ✅ 37 tests | Recommended |
 | `rpe.py` | ✅ 33 tests | Recommended |
 | `partial_randomization.py` | ✅ 40 tests | Recommended |
-| `dense_pauli_exp.py` | ⚠️ Minimal | Used only by tests |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |
 | `bosons_binary.py` | ⚠️ None | Production use |
 | `QPE_Kitaev.py` | ⚠️ None | Exploratory |

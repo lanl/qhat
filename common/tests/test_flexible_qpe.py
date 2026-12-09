@@ -409,6 +409,16 @@ class TestResourceEstimation:
             expected = expected + t_complexity((u ** 2**j).controlled())
         assert t_complexity(qpe) == expected
 
+    def test_textbook_qpe_t_complexity_on_trotterization(self):
+        """Qualtran's TextbookQPE (the "QPE: qualtran textbook" method) costs a Trotterization as
+        2^m - 1 controlled copies, with no fast-forwarding."""
+        u = small_trotterization()
+        m = 3
+        expected = (t_complexity(RectangularWindowState(m))
+                    + (2**m - 1) * t_complexity(u.controlled())
+                    + t_complexity(FlexibleQPE(u, m).qft_inv))
+        assert t_complexity(TextbookQPE(u, m)) == expected
+
     @pytest.mark.parametrize("unitary", [small_trotterization(), TwoQubitPlainBloq()],
                              ids=["trotterization", "plain-bloq"])
     def test_static_qubit_count_matches_decomposition(self, unitary):
