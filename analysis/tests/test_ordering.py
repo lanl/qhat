@@ -1,56 +1,11 @@
 """
-Tests for Pauli-string ordering behavior.
+Tests for the ordering of Hamiltonian terms in the Trotter encoding.
 
 Tests include:
-- Default ordering preserves input order and returns a dictionary.
-- Empty input returns an empty dictionary.
-- group_evolve_xyz correctly handles Y-only Pauli terms.
-- group_evolve_xyz safely handles identity-only Pauli terms.
-- group_evolve_xyz rejects mixed Pauli terms.
+- encode_ramped_trotter orders the terms by magnitude and moves the identity term out of the sequence.
+
+Ordering of terms directly (each method, identity placement, errors) is tested in test_reorder_terms.py.
 """
-
-import pytest
-from analysis.ordering import reorder_paulis
-
-
-def test_none_ordering_returns_dict_and_preserves_order():
-    pauli_strings = {"ZI": 1.0, "XI": 2.0, "IZ": 3.0}
-
-    ordered = reorder_paulis(pauli_strings, None)
-
-    assert isinstance(ordered, dict)
-    assert list(ordered.items()) == list(pauli_strings.items())
-
-
-def test_empty_ordering_input_returns_empty_dict():
-    ordered = reorder_paulis({}, None)
-
-    assert isinstance(ordered, dict)
-    assert ordered == {}
-
-
-def test_group_evolve_xyz_handles_y_only_terms():
-    pauli_strings = {"ZII": 3.0, "YII": 2.0, "XII": 1.0}
-
-    ordered = reorder_paulis(pauli_strings, "group_evolve_xyz")
-
-    assert isinstance(ordered, dict)
-    assert list(ordered.keys()) == ["XII", "YII", "ZII"]
-
-
-def test_group_evolve_xyz_handles_identity_only_terms():
-    pauli_strings = {"III": 0.5, "YII": 1.0, "ZII": 2.0}
-
-    ordered = reorder_paulis(pauli_strings, "group_evolve_xyz")
-
-    assert list(ordered.keys()) == ["III", "YII", "ZII"]
-
-
-def test_group_evolve_xyz_rejects_mixed_pauli_terms():
-    pauli_strings = {"XYZ": 1.0}
-
-    with pytest.raises(Exception, match="group_evolve_xyz can only be used"):
-        reorder_paulis(pauli_strings, "group_evolve_xyz")
 
 
 def test_encode_ramped_trotter_orders_hamiltonian_with_identity(caplog):
@@ -73,12 +28,3 @@ def test_encode_ramped_trotter_orders_hamiltonian_with_identity(caplog):
     # Trotterization moves the identity out of the sequence, into its identity coefficient
     assert trotter.hamiltonian_terms == (SinglePauliTerm("XI", 3.0), SinglePauliTerm("ZI", 1.0))
     assert trotter.identity_coefficient == 0.5
-
-
-def test_lexicographical_ordering_puts_identity_first_then_sorts_strings():
-    pauli_strings = {"ZI": 1.0, "XY": 0.1, "II": 5.0, "IZ": 7.0, "YI": 0.5}
-
-    ordered = reorder_paulis(pauli_strings, "lexicographical")
-
-    assert list(ordered) == ["II", "IZ", "XY", "YI", "ZI"]
-    assert ordered["XY"] == 0.1
