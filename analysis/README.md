@@ -231,7 +231,8 @@ supports
     energy window (phases would wrap inside the window).
   - `energy_error`: The maximum error allowed from the Trotterization process.  If not provided,
     the script will generate an error.
-  - `error_scale`: This option is deprecated.
+  - `error_scale`: (Obsolete) It scaled the Trotter error coefficients, based on a misreading of
+    the paper.  `1.0` is still accepted but logs a warning; any other value raises an error.
   - The evolution time is not scaled by any factor: `t = 2 pi / (Ehi - Elo)` maps the QPE energy
     window onto exactly one phase turn.  The window is the spectrum bounds widened on each side by
     `unitary.energy_error + algorithm.energy_error` (the Trotter-induced eigenvalue shift plus the

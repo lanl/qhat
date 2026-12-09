@@ -138,7 +138,15 @@ class UnitaryConfiguration(ConfigurationBase):
         self.timestep = kwargs.get("timestep", None)
         # TODO: Pass in a single energy error somewhere, split into Trotter and phase errors.
         self.energy_error = kwargs.get("energy_error", None)
-        self.error_scale = kwargs.get("error_scale", 1.0)
+        # Obsolete: it scaled the Trotter error coefficients, based on a misreading of the
+        # paper, so only 1.0 (no scaling) is accepted (with a warning, logged by
+        # `encode_ramped_trotter`); `None` means unset
+        self.error_scale = kwargs.get("error_scale", None)
+        if self.error_scale is not None and self.error_scale != 1:
+            raise ValueError(
+                f"error_scale = {self.error_scale} is not supported: the option was removed "
+                "because it was based on a misreading of the paper.  Remove it to use the "
+                "unscaled Trotter error coefficients.")
         # Obsolete: "original" was removed, so "flattened" is the only value accepted (with a
         # warning, logged by `encode_ramped_trotter`); `None` means unset
         self.trotter_implementation = kwargs.get("trotter_implementation", None)

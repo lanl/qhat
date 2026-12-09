@@ -242,6 +242,10 @@ def encode_ramped_trotter(
         logger.warning("unitary.trotter_implementation is obsolete (\"flattened\" is the only "
                        "implementation) and can be removed.")
 
+    if getattr(config_unitary, "error_scale", None) is not None:
+        logger.warning("unitary.error_scale is obsolete (the error coefficients are not scaled) "
+                       "and can be removed.")
+
     logger.verbose("Encoding with ramped-trotterization method from `common`.")
 
     tevol_hbar = require_real_scalar("evolution time t/hbar", tevol_hbar)
@@ -331,8 +335,8 @@ def encode_ramped_trotter(
         logger.info(f"-- allowable fractional Trotter error = {eps_trotter}")
         # use energy_error here instead of eps_trotter, because these equations are derived in
         # terms of the absolute energy error rather than the fractional energy error
-        s1 = tevol_hbar * config_unitary.error_scale * c1 / energy_error
-        s2 = tevol_hbar * math.sqrt(config_unitary.error_scale * c2 / energy_error)
+        s1 = tevol_hbar * c1 / energy_error
+        s2 = tevol_hbar * math.sqrt(c2 / energy_error)
         logger.info(f"-- Trotter step count: s1 = {s1}, s2 = {s2}")
 
         # Cost factors: r1=1 (single ramp), r2=2 (forward+backward)
@@ -353,7 +357,7 @@ def encode_ramped_trotter(
                 # Fourth-order step count using C2-based heuristic
                 # NOTE: This is an approximation provided by Claude (not human verified) since we don't
                 #       compute the exact C4 coefficient
-                x = config_unitary.error_scale * c2 / energy_error
+                x = c2 / energy_error
                 s4 = tevol_hbar * x ** (1.0/3.0)
                 logger.warning(
                     "Fourth-order step count (s4) uses an APPROXIMATION based on C2, not an exact C4 "
