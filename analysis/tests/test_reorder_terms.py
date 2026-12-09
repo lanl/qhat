@@ -11,6 +11,9 @@ Tests include:
   commutation graph, unregistered term types, and networkx coloring independence from edge order.
 - group_evolve_xyz: X, Y, Z groups in input order, identity last, errors for mixed letters and
   non-single-Pauli terms, empty input, same objects returned.
+- random: permutation of the same objects, reproducible per seed, seeds differ, seed=None works,
+  identity last, input not mutated, seed validation, seed rejected for other methods (before the
+  seed itself is checked), fresh_ordering_seed.
 """
 
 import random
@@ -19,7 +22,7 @@ import networkx as nx
 import numpy as np
 import pytest
 
-from analysis.ordering import _commutation_graph, reorder_terms
+from analysis.ordering import _commutation_graph, fresh_ordering_seed, reorder_terms
 from analysis.tests.term_helpers import FakeNumberTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
@@ -318,3 +321,115 @@ def test_xyz_returns_the_same_objects():
     assert result is not terms
     assert_same_objects(result, [xi, yi, zi])
     assert_same_objects(terms, [zi, xi, yi])
+
+
+# ---- random ----
+
+def make_many_terms():
+    """Returns 14 distinct non-identity single-qubit-pair terms with varied coefficients."""
+    labels = ["XI", "YI", "ZI", "IX", "IY", "IZ", "XX", "XY", "XZ", "YX", "YY", "YZ", "ZX", "ZY"]
+    return [pauli_term(label, 0.13 + 0.071 * k) for k, label in enumerate(labels)]
+
+
+def test_random_is_permutation_of_same_objects():
+    terms = make_many_terms()
+    result = reorder_terms(terms, "random", seed=17)
+    assert result is not terms
+    assert len(result) == len(terms)
+    assert sorted(id(t) for t in result) == sorted(id(t) for t in terms)
+
+
+def test_random_same_seed_same_order():
+    terms = make_many_terms()
+    assert_same_objects(
+        reorder_terms(terms, "random", seed=4242), reorder_terms(terms, "random", seed=4242))
+
+
+def test_random_different_seeds_give_different_orders():
+    terms = make_many_terms()
+    first = reorder_terms(terms, "random", seed=3)
+    second = reorder_terms(terms, "random", seed=91)
+    assert [id(t) for t in first] != [id(t) for t in second]
+
+
+def test_random_same_seed_on_copy_of_input_list():
+    terms = make_many_terms()
+    assert_same_objects(
+        reorder_terms(terms, "random", seed=58), reorder_terms(list(terms), "random", seed=58))
+
+
+def test_random_seed_none_returns_permutation():
+    terms = make_many_terms()
+    result = reorder_terms(terms, "random")
+    assert sorted(id(t) for t in result) == sorted(id(t) for t in terms)
+
+
+def test_random_identity_terms_last_in_input_order():
+    terms = make_many_terms()
+    id_a = pauli_term("II", 0.93)
+    id_b = pauli_term("II", -0.27)
+    mixed = [id_a] + terms[:7] + [id_b] + terms[7:]
+    result = reorder_terms(mixed, "random", seed=12)
+    assert result[-2] is id_a
+    assert result[-1] is id_b
+    assert sorted(id(t) for t in result[:-2]) == sorted(id(t) for t in terms)
+
+
+def test_random_does_not_mutate_input():
+    terms = make_many_terms()
+    snapshot = list(terms)
+    reorder_terms(terms, "random", seed=77)
+    assert_same_objects(terms, snapshot)
+
+
+def test_random_empty_input():
+    assert reorder_terms([], "random", seed=5) == []
+
+
+@pytest.mark.parametrize(
+    "method", [None, "magnitude", "lexicographical", "group_evolve_greedy", "group_evolve_xyz"])
+def test_seed_with_non_random_method_raises(method):
+    zz, xi, iz, yx, _ = make_terms()
+    with pytest.raises(ValueError, match="only used by the \"random\""):
+        reorder_terms([zz, xi, iz, yx], method, seed=8)
+
+
+@pytest.mark.parametrize(
+    "seed, error", [(True, TypeError), (1.5, TypeError), ("3", TypeError), (-1, ValueError)])
+def test_bad_seed_raises(seed, error):
+    zz, xi, iz, yx, _ = make_terms()
+    with pytest.raises(error):
+        reorder_terms([zz, xi, iz, yx], "random", seed=seed)
+
+
+def test_bad_seed_is_rejected_before_reading_terms():
+    with pytest.raises(TypeError, match="seed"):
+        reorder_terms(["not a term"], "random", seed=2.5)
+
+
+@pytest.mark.parametrize("seed", [True, 1.5, "3", -1])
+def test_method_without_a_seed_is_reported_before_the_seed_is_checked(seed):
+    # A user who did not ask for a seeded method should hear that the method has no seed, not that
+    # the seed is bad.
+    with pytest.raises(ValueError, match="only used by the \"random\""):
+        reorder_terms([], "magnitude", seed=seed)
+
+
+def test_unknown_method_is_reported_before_the_seed_is_checked():
+    with pytest.raises(ValueError, match="not currently supported"):
+        reorder_terms([], "bogus", seed=-1)
+
+
+def test_unknown_method_message_lists_random():
+    with pytest.raises(ValueError) as excinfo:
+        reorder_terms([], "bogus")
+    assert "'random'" in str(excinfo.value)
+
+
+def test_fresh_ordering_seed_is_non_negative_int_and_reproduces():
+    seed = fresh_ordering_seed()
+    assert isinstance(seed, int) and not isinstance(seed, bool)
+    assert seed >= 0
+    terms = make_many_terms()
+    assert_same_objects(
+        reorder_terms(terms, "random", seed=seed), reorder_terms(terms, "random", seed=seed))

@@ -1,4 +1,7 @@
+import secrets
+
 import networkx as nx
+import numpy as np
 
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.commutation import commutes_function
@@ -205,8 +208,37 @@ def _group_evolve_xyz(terms):
     return groups["X"] + groups["Y"] + groups["Z"]
 
 
+def _random_order(terms, seed):
+    """Return the terms in a uniformly random order drawn from `numpy.random.default_rng(seed)`.
+
+    The same seed and input order give the same result; `seed=None` draws fresh entropy.
+    """
+    order = np.random.default_rng(seed).permutation(len(terms))
+    return [terms[i] for i in order]
+
+
+def fresh_ordering_seed():
+    """Return a new random non-negative integer seed for the "random" ordering.
+
+    A caller can log it so that the ordering can be reproduced later with
+    `reorder_terms(terms, "random", seed=seed)`.
+    """
+    return secrets.randbits(63)
+
+
+def _check_seed(seed):
+    """Raise TypeError unless `seed` is None or an int (not a bool), ValueError if negative."""
+    if seed is None:
+        return
+    if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)):
+        raise TypeError(f"The ordering seed must be None or a non-negative integer, not {seed!r}.")
+    if seed < 0:
+        raise ValueError(f"The ordering seed must be non-negative, not {seed!r}.")
+
+
 # Ordering method name -> function taking a list of non-identity terms and returning them ordered.
-# To add a method, add an entry here.
+# To add a method that needs nothing else, add an entry here.  A method that uses a random seed
+# goes in `_SEEDED_TERM_ORDERING_METHODS` instead, as a function of (terms, seed).
 # `None` is the "keep input order" method.  "magnitude" is the same as "magnitude_descending".
 _TERM_ORDERING_METHODS = {
     None: _keep_input_order,
@@ -218,8 +250,12 @@ _TERM_ORDERING_METHODS = {
     "group_evolve_xyz": _group_evolve_xyz,
 }
 
+_SEEDED_TERM_ORDERING_METHODS = {
+    "random": _random_order,
+}
 
-def reorder_terms(terms, ordering_method):
+
+def reorder_terms(terms, ordering_method, seed=None):
     """Return a new list of the same term objects, ordered by `ordering_method`.
 
     Identity terms are split off first and appended at the end in their input order, for every
@@ -230,21 +266,36 @@ def reorder_terms(terms, ordering_method):
     "magnitude_ascending", "magnitude" (same as "magnitude_descending"), "lexicographical"
     (by `operator_key()`), "group_evolve_greedy" (groups of mutually commuting terms, see
     `_group_evolve_greedy`), and "group_evolve_xyz" (single Pauli strings only: X-type, then
-    Y-type, then Z-type; see `_group_evolve_xyz`).  E.g. terms 0.3 XI, -1.2 ZZ, 0.7 IZ with
-    "magnitude" give ZZ, IZ, XI.
+    Y-type, then Z-type; see `_group_evolve_xyz`), and "random" (uniformly random order, see
+    `_random_order`).  E.g. terms 0.3 XI, -1.2 ZZ, 0.7 IZ with "magnitude" give ZZ, IZ,
+    XI.
 
-    Raises ValueError for an unknown method, and TypeError if an element is not a `BaseTerm`.
+    `seed` is only used by "random": the same seed and input order reproduce the same order, and
+    `seed=None` draws fresh entropy (see `fresh_ordering_seed` for a seed worth logging).
+
+    Raises ValueError for an unknown method, and ValueError if `seed` is given with a method that
+    does not use one (this is checked before the seed itself).  For "random", `seed` must be None
+    or a non-negative integer: TypeError for anything else (a bool is rejected), ValueError if
+    negative.  Raises TypeError if an element is not a `BaseTerm`.
     A method can also reject the given terms: group_evolve_xyz raises TypeError for a term that
     is not a `SinglePauliTerm` and ValueError for a string with more than one kind of
     non-identity letter; group_evolve_greedy raises TypeError if no commutes function is
     registered for a pair of term types present, and ValueError for terms with different numbers
     of qubits.
     """
-    if ordering_method not in _TERM_ORDERING_METHODS:
-        supported = ", ".join(repr(name) for name in _TERM_ORDERING_METHODS)
+    if ordering_method not in _TERM_ORDERING_METHODS \
+            and ordering_method not in _SEEDED_TERM_ORDERING_METHODS:
+        supported = ", ".join(
+            repr(name) for name in [*_TERM_ORDERING_METHODS, *_SEEDED_TERM_ORDERING_METHODS])
         raise ValueError(
             f"The Trotter ordering method {ordering_method!r} is not currently supported; "
             f"supported methods are {supported}.")
+
+    if seed is not None and ordering_method not in _SEEDED_TERM_ORDERING_METHODS:
+        raise ValueError(
+            f"The seed is only used by the \"random\" ordering method, not by "
+            f"{ordering_method!r}; use seed=None.")
+    _check_seed(seed)
 
     terms = list(terms)
     for term in terms:
@@ -253,4 +304,8 @@ def reorder_terms(terms, ordering_method):
 
     identity_terms = [term for term in terms if isinstance(term, IdentityTerm)]
     other_terms = [term for term in terms if not isinstance(term, IdentityTerm)]
-    return _TERM_ORDERING_METHODS[ordering_method](other_terms) + identity_terms
+    if ordering_method in _SEEDED_TERM_ORDERING_METHODS:
+        ordered = _SEEDED_TERM_ORDERING_METHODS[ordering_method](other_terms, seed)
+    else:
+        ordered = _TERM_ORDERING_METHODS[ordering_method](other_terms)
+    return ordered + identity_terms
