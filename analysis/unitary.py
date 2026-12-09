@@ -238,26 +238,11 @@ def encode_ramped_trotter(
         hamiltonian,
         tevol_hbar):
 
-    # Get the implementation choice from config
-    trotter_impl = config_unitary.trotter_implementation
+    if getattr(config_unitary, "trotter_implementation", None) is not None:
+        logger.warning("unitary.trotter_implementation is obsolete (\"flattened\" is the only "
+                       "implementation) and can be removed.")
 
-    # Validate the implementation choice
-    if trotter_impl not in ('original', 'flattened'):
-        raise ValueError(
-            f"Invalid trotter_implementation '{trotter_impl}'. "
-            f"Must be 'original' or 'flattened'."
-        )
-    for option in ('multi_control_method', 'controlled_rotation_method'):
-        if trotter_impl == 'original' and getattr(config_unitary, option, None):
-            raise ValueError(
-                f"{option} is only supported with trotter_implementation='flattened'.")
-    if trotter_impl == 'original':
-        logger.warning(
-            "trotter_implementation='original' is deprecated and will be removed in a future "
-            "release; use 'flattened' (the default) instead.")
-
-    impl_label = f"{trotter_impl} QHAT"
-    logger.verbose(f"Encoding with ramped-trotterization method from `common` ({impl_label}).")
+    logger.verbose("Encoding with ramped-trotterization method from `common`.")
 
     tevol_hbar = require_real_scalar("evolution time t/hbar", tevol_hbar)
     if tevol_hbar <= 0.0:
@@ -428,35 +413,20 @@ def encode_ramped_trotter(
                        "SinglePauliTerm or IdentityTerm.  Unable to sort terms.  Term ordering "
                        "controls are ignored, and default order from Hamiltonian reader is used.")
 
-    # Import the appropriate implementation
-    if trotter_impl == 'flattened':
-        from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
-        # Pass combine_terms and tensor_contraction_method parameters only for flattened implementation
-        tensor_contraction_method = getattr(config_unitary, 'tensor_contraction_method', None)
-        multi_control_method = getattr(config_unitary, 'multi_control_method', None)
-        controlled_rotation_method = getattr(config_unitary, 'controlled_rotation_method', None)
-        return build_ramped_trotterized_unitary(
-                hamiltonian_terms,
-                method,
-                tevol_hbar,
-                Nsteps,
-                combine_terms=config_unitary.trotter_combine_terms,
-                tensor_contraction_method=tensor_contraction_method,
-                multi_control_method=multi_control_method or DEFAULT_MULTI_CONTROL_METHOD,
-                controlled_rotation_method=(controlled_rotation_method
-                                            or DEFAULT_CONTROLLED_ROTATION_METHOD))
-    else:  # 'original'
-        from qhat.common.trotter_original import build_ramped_trotterized_unitary
-        # Original implementation doesn't support combine_terms or tensor_contraction_method parameters
-        # This deprecated implementation still Trotterizes the identity like any other term
-        # (repeated every ramp and step) and does not factor it out.
-        return build_ramped_trotterized_unitary(
-                ((pstr.to_dense(), coeff)
-                 for term in hamiltonian_terms
-                 for pstr, coeff in term.to_pauli_strings().items()),
-                method,
-                tevol_hbar,
-                Nsteps)
+    from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
+    tensor_contraction_method = getattr(config_unitary, 'tensor_contraction_method', None)
+    multi_control_method = getattr(config_unitary, 'multi_control_method', None)
+    controlled_rotation_method = getattr(config_unitary, 'controlled_rotation_method', None)
+    return build_ramped_trotterized_unitary(
+            hamiltonian_terms,
+            method,
+            tevol_hbar,
+            Nsteps,
+            combine_terms=config_unitary.trotter_combine_terms,
+            tensor_contraction_method=tensor_contraction_method,
+            multi_control_method=multi_control_method or DEFAULT_MULTI_CONTROL_METHOD,
+            controlled_rotation_method=(controlled_rotation_method
+                                        or DEFAULT_CONTROLLED_ROTATION_METHOD))
 
 # -------------------------------------------------------------------------------------------------
 

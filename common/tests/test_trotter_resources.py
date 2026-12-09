@@ -33,7 +33,7 @@ def build_unitary(problem_instance, coefficients, timestep, numsteps):
             numsteps=numsteps)
     Nr = len(coefficients) * numsteps
 
-    print("Complexity of RampedTrotterizedUnitary --",
+    print("Complexity of Trotterization --",
           f"{len(coefficients)} coefficients x {numsteps} steps:")
     tc_u = t_complexity(rtu)
     print(f'    T-count:   {tc_u.t:g}')
@@ -50,7 +50,7 @@ def build_unitary(problem_instance, coefficients, timestep, numsteps):
     Nq = 7
     qpe = TextbookQPE(rtu, Nq)
     tc_q = t_complexity(qpe)
-    print(f"    Complexity of TextbookQPE<RampedTrotterizedUnitary> -- {Nq} qubits:")
+    print(f"    Complexity of TextbookQPE<Trotterization> -- {Nq} qubits:")
     print(f'        T-count:   {tc_q.t:g}')
     print(f'        Rotations: {tc_q.rotations:g}')
     print(f'        Cliffords: {tc_q.clifford:g}')

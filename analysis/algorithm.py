@@ -308,8 +308,7 @@ def check_controlled_power_method(config_algorithm: AlgorithmConfiguration, unit
         if not hasattr(unitary, "sign_controlled"):
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" needs the flattened "
-                f"Trotterization, not {type(unitary).__name__}. Use unitary.encode_ramped_trotter "
-                "with trotter_implementation = \"flattened\".")
+                f"Trotterization, not {type(unitary).__name__}. Use unitary.encode_ramped_trotter.")
         if getattr(unitary, "controlled_rotation_method", None) == "ancilla":
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" controls no rotation, so it "
@@ -349,20 +348,6 @@ def check_algorithm_settings(config_algorithm: AlgorithmConfiguration, unitary=N
         raise ValueError(
             f"algorithm.control_values asks for {len(values)} controls, which {type(unitary).__name__} "
             "doesn't support. Use the flattened Trotterization (unitary.encode_ramped_trotter).")
-
-def check_unitary_supports_algorithm(config_unitary, config_algorithm: AlgorithmConfiguration):
-    """Raise if the unitary settings can't be used with the algorithm (plan D5).
-
-    The deprecated "original" Trotter implementation has no exact or efficient controlled
-    version, so a controlled algorithm needs `trotter_implementation = "flattened"`.
-    """
-    if (config_unitary.method == "ramped trotter"
-            and getattr(config_unitary, "trotter_implementation", None) == "original"
-            and is_controlled_algorithm(config_algorithm)):
-        raise ValueError(
-            f"Algorithm method \"{config_algorithm.method}\" controls the unitary, which "
-            "trotter_implementation = \"original\" doesn't support. "
-            "Use trotter_implementation = \"flattened\" (the default).")
 
 # -------------------------------------------------------------------------------------------------
 

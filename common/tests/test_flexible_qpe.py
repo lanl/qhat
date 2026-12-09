@@ -23,7 +23,6 @@ from qhat.common.qpe_window_state import precision_bits, QPEWindowStateBase, Rec
 from .term_helpers import pauli_terms
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.trotter_flattened import Trotterization
-from qhat.common.trotter_original import build_ramped_trotterized_unitary
 
 
 @attrs.frozen
@@ -81,12 +80,6 @@ def small_trotterization():
         hamiltonian_terms=pauli_terms([("XZ", 0.5), ("ZY", 0.3)]),
         method="second order", time=0.3, num_steps=2
     )
-
-
-def small_original_trotterization():
-    with pytest.warns(DeprecationWarning):
-        return build_ramped_trotterized_unitary(
-            [("XZ", 0.5), ("ZY", 0.3)], "second order", timestep=0.3, numsteps=2)
 
 
 def generic_tensor_contract(bloq):
@@ -291,9 +284,8 @@ class TestTensorContraction:
     @pytest.mark.parametrize("unitary", [
         ZPowGate(exponent=2 * 0.234),
         small_trotterization(),
-        small_original_trotterization(),
         TwoQubitPlainBloq(),
-    ], ids=["zpow", "trotterization", "original-trotterization", "plain-bloq"])
+    ], ids=["zpow", "trotterization", "plain-bloq"])
     @pytest.mark.parametrize("m", [1, 3])
     def test_optimized_matches_decomposition(self, unitary, m):
         qpe = FlexibleQPE(unitary, m)
@@ -329,8 +321,7 @@ class TestTensorContraction:
     @pytest.mark.parametrize("u", [
         small_trotterization(),
         attrs.evolve(small_trotterization(), combine_terms=False),
-        small_original_trotterization(),
-    ], ids=["flattened-combined", "flattened-separate", "original"])
+    ], ids=["flattened-combined", "flattened-separate"])
     def test_trotterization_unitary_powers_are_matrix_powers(self, u):
         """tensor_contract squares U's matrix, so a Trotter __pow__ must give exactly U^k."""
         qpe = FlexibleQPE(u, 3)

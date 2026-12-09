@@ -57,11 +57,6 @@ class TestEncodeRampedTrotter:
         assert trotter.multi_control_method == "direct"
         assert trotter.controlled().controlled().multi_control_method == "direct"
 
-    def test_original_with_method_raises(self, hamiltonian):
-        config = unitary_config(trotter_implementation="original", multi_control_method="direct")
-        with pytest.raises(ValueError, match="flattened"):
-            encode_ramped_trotter(config, hamiltonian, tevol_hbar=0.7)
-
 
 class TestLogging:
     def trotter(self, **kwargs):
@@ -125,12 +120,6 @@ class TestControlledRotationMethodOption:
             unitary_config(controlled_rotation_method="ancilla"), hamiltonian, tevol_hbar=0.7)
         assert trotter.controlled_rotation_method == "ancilla"
         assert trotter.controlled().controlled_rotation_method == "ancilla"
-
-    def test_original_with_method_raises(self, hamiltonian):
-        config = unitary_config(trotter_implementation="original",
-                                controlled_rotation_method="ancilla")
-        with pytest.raises(ValueError, match="flattened"):
-            encode_ramped_trotter(config, hamiltonian, tevol_hbar=0.7)
 
     def test_conflict_with_direct_and_several_controls_raises(self, hamiltonian):
         """Two settings that can't both be honoured: the build raises instead of choosing."""

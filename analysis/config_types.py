@@ -139,7 +139,14 @@ class UnitaryConfiguration(ConfigurationBase):
         # TODO: Pass in a single energy error somewhere, split into Trotter and phase errors.
         self.energy_error = kwargs.get("energy_error", None)
         self.error_scale = kwargs.get("error_scale", 1.0)
-        self.trotter_implementation = kwargs.get("trotter_implementation", "flattened")
+        # Obsolete: "original" was removed, so "flattened" is the only value accepted (with a
+        # warning, logged by `encode_ramped_trotter`); `None` means unset
+        self.trotter_implementation = kwargs.get("trotter_implementation", None)
+        if self.trotter_implementation not in (None, "flattened"):
+            raise ValueError(
+                f"trotter_implementation = \"{self.trotter_implementation}\" is not supported: "
+                "the \"original\" implementation was removed and the option is obsolete.  To "
+                "reproduce the original gate counts, use trotter_combine_terms = False.")
         self.trotter_combine_terms = kwargs.get("trotter_combine_terms", True)
         self.ordering_method = kwargs.get("ordering_method", None)
         self.trotter_order = kwargs.get("trotter_order", None)

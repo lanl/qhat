@@ -41,7 +41,7 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
 
 - **`dense_pauli_exp.py`**: Lower-level implementation using DensePauliString and
   DensePauliExponential. Provides helper functions for working with Cirq gates and Qualtran bloqs.
-  - Used by the original Trotter implementation
+  - Used by the removed original Trotter implementation; now only by tests
   - Contains utility functions for register manipulation
   - ⚠️ **Minimal test coverage** (only example scripts, not proper unit tests)
 
@@ -71,15 +71,6 @@ Coefficients remain separate so `PauliString` values can be used as Hamiltonian 
   `spectral_midpoint()`, `spectral_half_width()`).  A term stores them when built unless its
   constructor is given `with_spectral_data=False`, in which case they are computed on demand.  The
   midpoint and half-width are undefined for a non-Hermitian term and raise `ValueError`.
-
-### Original Implementation (Deprecated)
-
-- **`trotter_original.py`**: ⚠️ **Deprecated; superseded by `trotter_flattened.py` and will be
-  removed in a future release.** Original QHAT implementation with nested bloq structure
-  (RampedTrotterizedUnitary → RampedTrotterStep → TrotterRamp). `build_ramped_trotterized_unitary`
-  emits a `DeprecationWarning`. To migrate, import `build_ramped_trotterized_unitary` from
-  `trotter_flattened` instead (same positional arguments; pass `combine_terms=False` to reproduce
-  the original gate counts).
 
 ## Randomized Product Formulas (qDRIFT)
 
@@ -201,8 +192,7 @@ pytest common/tests/test_partial_randomization.py -v                 # 40 tests
 | `rte.py` | ✅ 37 tests | Recommended |
 | `rpe.py` | ✅ 33 tests | Recommended |
 | `partial_randomization.py` | ✅ 40 tests | Recommended |
-| `trotter_original.py` | ⚠️ Minimal | Deprecated |
-| `dense_pauli_exp.py` | ⚠️ Minimal | Used by legacy code |
+| `dense_pauli_exp.py` | ⚠️ Minimal | Used only by tests |
 | `MixedFermionBosonOperator.py` | ⚠️ None | Production use |
 | `bosons_binary.py` | ⚠️ None | Production use |
 | `QPE_Kitaev.py` | ⚠️ None | Exploratory |
