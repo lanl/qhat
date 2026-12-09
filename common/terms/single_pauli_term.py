@@ -51,9 +51,10 @@ class SinglePauliTerm(BaseTerm):
     _spectral_data: Optional[SpectralData] = attrs.field(default=None, eq=False, repr=False)
     # Bitmasks of the Pauli string (see `pauli_bitmasks`), computed once at construction so that
     # `commutes` is a few integer operations.  Derived from `pauli_string`, so left out of
-    # equality, hash and repr.
-    _x_mask: int = attrs.field(default=0, eq=False, repr=False)
-    _z_mask: int = attrs.field(default=0, eq=False, repr=False)
+    # equality, hash and repr.  They have no default, so building a term without them fails
+    # instead of giving masks of 0, which would make `commutes` report every pair as commuting.
+    _x_mask: int = attrs.field(eq=False, repr=False, kw_only=True)
+    _z_mask: int = attrs.field(eq=False, repr=False, kw_only=True)
 
     def __init__(self, pauli_string, coefficient, num_qubits: Optional[int] = None,
                  with_spectral_data: bool = True):
@@ -71,7 +72,7 @@ class SinglePauliTerm(BaseTerm):
         spectral_data = (
             self._compute_spectral_data(pauli_string, coefficient) if with_spectral_data else None)
         x_mask, z_mask = pauli_bitmasks(pauli_string)
-        self.__attrs_init__(pauli_string, coefficient, spectral_data, x_mask, z_mask)
+        self.__attrs_init__(pauli_string, coefficient, spectral_data, x_mask=x_mask, z_mask=z_mask)
 
     @staticmethod
     def _compute_spectral_data(pauli_string: PauliString, coefficient: float) -> SpectralData:
