@@ -1,6 +1,8 @@
 import networkx as nx
 from collections import defaultdict
 
+from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 
 # TODO: These functions work on dense Pauli strings (e.g. "XIIYZ") rather than Hamiltonian terms;
@@ -247,3 +249,68 @@ def chromatic_number_and_coloring_gurobi(G: nx.Graph, time_limit=None, verbose=F
 
     c = max(best_coloring.values()) + 1 if best_coloring else 0
     return c, best_coloring
+
+
+# Term ordering.  The order of the terms is a choice of the Trotter encoding, not a property of the
+# Hamiltonian.  The keys below use only the term interface, so they work for any term type:
+# `spectral_norm()` is the size of the term (for a Pauli string, |coefficient|), and
+# `operator_key()` is a total order on operators that works across term types.
+
+
+def _key_ordered(sort_key, reverse=False):
+    """Make an ordering function that sorts terms by `sort_key(term)`.
+
+    Python's sort is stable even with `reverse=True` (ties keep their input order), which is why
+    descending is not done as a reversed ascending sort.
+    """
+
+    def order(terms):
+        return sorted(terms, key=sort_key, reverse=reverse)
+
+    return order
+
+
+def _keep_input_order(terms):
+    return list(terms)
+
+
+# Ordering method name -> function taking a list of non-identity terms and returning them ordered.
+# To add a method, add an entry here.  (The group_evolve methods will be added the same way.)
+# `None` is the "keep input order" method.  "magnitude" is an alias of "magnitude_descending", kept
+# for backwards compatibility.
+_TERM_ORDERING_METHODS = {
+    None: _keep_input_order,
+    "magnitude_descending": _key_ordered(lambda term: term.spectral_norm(), reverse=True),
+    "magnitude_ascending": _key_ordered(lambda term: term.spectral_norm()),
+    "magnitude": _key_ordered(lambda term: term.spectral_norm(), reverse=True),
+    "lexicographical": _key_ordered(lambda term: term.operator_key()),
+}
+
+
+def reorder_terms(terms, ordering_method):
+    """Return a new list of the same term objects, ordered by `ordering_method`.
+
+    Identity terms are split off first and appended at the end in their input order, for every
+    method (Trotterization pulls the identity out anyway).  The rest are ordered by the method;
+    ties keep their input order.  The input is not changed.
+
+    Methods: None (input order), "magnitude_descending" (largest spectral norm first),
+    "magnitude_ascending", "magnitude" (alias of "magnitude_descending"), and "lexicographical"
+    (by `operator_key()`).  E.g. terms 0.3 XI, -1.2 ZZ, 0.7 IZ with "magnitude" give ZZ, IZ, XI.
+
+    Raises ValueError for an unknown method and TypeError if an element is not a `BaseTerm`.
+    """
+    if ordering_method not in _TERM_ORDERING_METHODS:
+        supported = ", ".join(repr(name) for name in _TERM_ORDERING_METHODS)
+        raise ValueError(
+            f"The Trotter ordering method {ordering_method!r} is not currently supported; "
+            f"supported methods are {supported}.")
+
+    terms = list(terms)
+    for term in terms:
+        if not isinstance(term, BaseTerm):
+            raise TypeError(f"Can only order Hamiltonian terms (BaseTerm), not {term!r}.")
+
+    identity_terms = [term for term in terms if isinstance(term, IdentityTerm)]
+    other_terms = [term for term in terms if not isinstance(term, IdentityTerm)]
+    return _TERM_ORDERING_METHODS[ordering_method](other_terms) + identity_terms
