@@ -110,9 +110,11 @@ def anti_hermitian_binomial_term(num_qubits: int, create: Tuple[int, ...],
     annihilate (0,) is the term with create (0,), annihilate (1,) and amplitude -1 + 2j.
     """
     num_qubits = validate_num_qubits(num_qubits)
+    create, annihilate, swapped = orient_transfer(create, annihilate)
+    create, annihilate, occupied = validate_transfer(num_qubits, create, annihilate, occupied)
+    coefficient = validate_amplitude("coefficient of a binomial term", coefficient, allow_zero=True)
     if coefficient == 0:
         return ()
-    create, annihilate, swapped = orient_transfer(create, annihilate)
     if swapped:
-        coefficient = -validate_amplitude("coefficient of a binomial term", coefficient).conjugate()
+        coefficient = -coefficient.conjugate()
     return (AntiHermitianBinomialTerm(num_qubits, create, annihilate, occupied, coefficient),)
