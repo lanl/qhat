@@ -3,6 +3,7 @@ from typing import Optional, Tuple
 import attrs
 
 from qhat.common import controls
+from qhat.common.density_phase_evolution import DensityPhaseEvolution
 from qhat.common.hermiticity import require_real_scalar
 from qhat.common.pauli_string import PauliString
 from qhat.common.terms.fermionic_term import (
@@ -70,8 +71,6 @@ class HermitianMonomialTerm(FermionicTerm):
     def operator_key(self):
         return (self.key_rank, self._num_qubits, self.occupied)
 
-    # The circuit methods and the Pauli bridge are not implemented for native terms yet (the
-    # circuits come in later rows; the bridge stays unsupported, see the plan's decision 3).
     def generate_evolution_operator(
         self,
         t: float,
@@ -83,8 +82,15 @@ class HermitianMonomialTerm(FermionicTerm):
         controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD,
         omit_control_phase: bool = False,
     ):
-        raise NotImplementedError("Evolution circuits for fermionic terms are not implemented yet.")
+        # The lowering options only matter under controls (as for `PauliStringEvolution`).
+        if ctrl_values or omit_control_phase:
+            raise NotImplementedError(
+                "Controlled evolution of fermionic terms is not implemented yet.")
+        return DensityPhaseEvolution(
+            self._num_qubits, self.occupied, self.coefficient, t, hbar, is_adjoint=is_adjoint)
 
+    # Sign control and the Pauli bridge are not implemented for native terms yet (the QPE
+    # conventions come in a later row; the bridge stays unsupported, see the plan's decision 3).
     def sign_controlled(self):
         raise NotImplementedError("Sign-controlled fermionic terms are not implemented yet.")
 

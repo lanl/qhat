@@ -77,14 +77,18 @@ TERM_EXAMPLES = {
 }
 
 
-# Classes whose circuits and Pauli conversion are not implemented yet.  Their contract tests check
-# that these methods raise NotImplementedError instead.  Remove a class once it supports them.
-NO_CIRCUITS_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
+# Classes whose methods are not implemented yet.  Their contract tests check that the method raises
+# NotImplementedError instead.  Remove a class once it supports the method.  The Pauli bridge is
+# unsupported for every native term (the plan's decision 3).
+NO_PAULI_BRIDGE = (HermitianMonomialTerm, HermitianBinomialTerm)
+NO_EVOLUTION_YET = (HermitianBinomialTerm,)
+NO_SIGN_CONTROL_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
+NO_CONTROLLED_EVOLUTION_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
 
 
-def _expect_unimplemented(term, call):
-    """If `term` is exempt, check that `call()` raises NotImplementedError and return True."""
-    if not isinstance(term, NO_CIRCUITS_YET):
+def _expect_unimplemented(term, call, exempt):
+    """If `term` is in `exempt`, check that `call()` raises NotImplementedError and return True."""
+    if not isinstance(term, exempt):
         return False
     with pytest.raises(NotImplementedError):
         call()
@@ -214,7 +218,7 @@ class TestTermContract:
 
     def test_to_pauli_strings(self, make_examples):
         for term in make_examples():
-            if _expect_unimplemented(term, term.to_pauli_strings):
+            if _expect_unimplemented(term, term.to_pauli_strings, NO_PAULI_BRIDGE):
                 continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
@@ -245,7 +249,7 @@ class TestTermContract:
 
     def test_sign_controlled(self, make_examples):
         for term in make_examples():
-            if _expect_unimplemented(term, term.sign_controlled):
+            if _expect_unimplemented(term, term.sign_controlled, NO_SIGN_CONTROL_YET):
                 continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
@@ -258,7 +262,8 @@ class TestTermContract:
 
     def test_evolution_operator(self, make_examples):
         for term in make_examples():
-            if _expect_unimplemented(term, lambda: term.generate_evolution_operator(0.3, 1.1)):
+            if _expect_unimplemented(
+                    term, lambda: term.generate_evolution_operator(0.3, 1.1), NO_EVOLUTION_YET):
                 continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
@@ -277,7 +282,8 @@ class TestTermContract:
     def test_adjoint_evolution_operator(self, make_examples):
         for term in make_examples():
             if _expect_unimplemented(
-                    term, lambda: term.generate_evolution_operator(0.3, 1.1, is_adjoint=True)):
+                    term, lambda: term.generate_evolution_operator(0.3, 1.1, is_adjoint=True),
+                    NO_EVOLUTION_YET):
                 continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
@@ -375,7 +381,8 @@ class TestTermContract:
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
             if _expect_unimplemented(
-                    term, lambda: term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,))):
+                    term, lambda: term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,)),
+                    NO_CONTROLLED_EVOLUTION_YET):
                 continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
