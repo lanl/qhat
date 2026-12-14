@@ -112,6 +112,41 @@ class TestExpressionAlgebra:
         assert compact == expanded and compact != FermionExpression(WIDTH, {})
         assert compact != FermionExpression(WIDTH + 1, expanded.words)
 
+    def test_rejects_odd_parity_words(self):
+        # [a+_0, a+_1] = 2 a+_0 a+_1, but the bracket would skip the pair and return zero.
+        with pytest.raises(ValueError, match="even-parity"):
+            FermionExpression(2, {PackedWord(1, 0, 0, 0): 0.7})
+        with pytest.raises(ValueError, match="even-parity"):
+            FermionExpression(WIDTH, {PackedWord(1, 4, 0, 0): 0.3, PackedWord(3, 4, 0, 0): G})
+        # Even but not number-conserving is accepted: a+_0 a+_1.
+        assert FermionExpression(2, {PackedWord(3, 0, 0, 0): G}).words
+
+    @pytest.mark.parametrize("word", [
+        PackedWord(3, 1, 0, 0),        # a+_0 a+_1 with a_0 also on orbital 0 (even parity)
+        PackedWord(0, 0, 2, 2),        # n_1 and 1 - n_1 on the same orbital
+        PackedWord(1, 1 << 5, 0, 0),   # orbital 5 on a 2-orbital register
+        PackedWord(0, 0, 1 << 2, 0),   # orbital 2 on a 2-orbital register: one past the end
+        PackedWord(-1, 2, 0, 0),       # a negative mask
+    ])
+    def test_rejects_malformed_words(self, word):
+        with pytest.raises(ValueError):
+            FermionExpression(2, {word: 0.7})
+
+    def test_rejects_non_words_and_bad_widths(self):
+        with pytest.raises(TypeError):
+            FermionExpression(2, {(1, 2, 0, 0): 0.7})
+        for width in (0, -3):
+            with pytest.raises(ValueError):
+                FermionExpression(width, {})
+        for width in (2.0, True):
+            with pytest.raises(TypeError):
+                FermionExpression(width, {})
+
+    def test_accepts_the_last_orbital_and_checks_zero_weight_words_too(self):
+        assert FermionExpression(2, {PackedWord(1, 2, 0, 0): G}).words
+        with pytest.raises(ValueError):
+            FermionExpression(2, {PackedWord(3, 1, 0, 0): 0})
+
     def test_immutable_and_unhashable(self):
         expression = mono((0,), 1.0).to_fermion_expression()
         with pytest.raises(AttributeError):
