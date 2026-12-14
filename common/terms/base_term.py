@@ -14,6 +14,7 @@ from qhat.common.terms.spectral_data import SpectralData
 # -- Table of non-test values in use:
 #    0: identity (identity terms can be treated specially so they always sort first)
 #    10: single Pauli strings
+#    200-299: pure-fermionic second-quantization terms (200: Hermitian monomial)
 
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
@@ -55,8 +56,9 @@ class BaseTerm(ABC):
           -- a term built with `with_spectral_data=False` gives the same values on demand and
              compares and hashes equal to one built by default;
           -- `operator_key` is hashable and equal for equal terms, and keys can be sorted; for terms
-             with equal keys, `combine_with` returns a term with the same key whose matrix is the
-             sum of the two matrices; and no key is shared by two term classes, and no
+             with equal keys, `combine_with` returns either a term with the same key or, on exact
+             cancellation, a zero `IdentityTerm` (see `combine_with`), and in both cases its matrix
+             is the sum of the two matrices; and no key is shared by two term classes, and no
              `key_rank` by two classes.
     -- Combining like terms and ordering (see "Combining like terms" below): choose an unused
        `key_rank`, and implement `operator_key` and `combine_with`.  A type whose operator could
@@ -274,7 +276,10 @@ class BaseTerm(ABC):
         """The sum of this term and a like term `other` (one with the same `operator_key`).
 
         The result has the same key.  Its coefficient may be zero: the calling site, not the term,
-        decides whether to drop it.  Raises ValueError if `other` is not a like term.
+        decides whether to drop it.  A term that cannot hold a zero coefficient (such as the
+        fermionic terms) instead returns `IdentityTerm(num_qubits, 0.0)` when the sum is exactly
+        zero; the caller (`_combine_like_terms`) treats that as an exact cancellation.  Raises
+        ValueError if `other` is not a like term.
         """
         pass
 
