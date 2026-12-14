@@ -22,6 +22,7 @@ from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.fermionic_term import FermionicTerm
 from qhat.common.terms.anti_hermitian_binomial_term import AntiHermitianBinomialTerm
 from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
 from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
@@ -135,6 +136,19 @@ def test_key_ranks_are_distinct_integers():
         assert isinstance(cls.key_rank, int), f"{cls.__name__}.key_rank must be an integer"
         assert owners.setdefault(cls.key_rank, cls) is cls, (
             f"{cls.__name__} and {owners[cls.key_rank].__name__} share key_rank {cls.key_rank}")
+
+
+def test_every_term_class_declares_families():
+    for cls in TERM_EXAMPLES:
+        fams = cls.term_families      # AttributeError here if a class forgot it
+        assert fams is None or (isinstance(fams, frozenset) and fams
+                                and all(isinstance(f, str) for f in fams)), cls.__name__
+
+
+def test_fermionic_classes_use_the_reserved_rank_range():
+    classes = [cls for cls in TERM_EXAMPLES if issubclass(cls, FermionicTerm)]
+    assert classes
+    assert all(200 <= cls.key_rank <= 299 for cls in classes)
 
 
 def test_operator_keys_sort_across_classes():
