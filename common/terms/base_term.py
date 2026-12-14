@@ -14,7 +14,7 @@ from qhat.common.terms.spectral_data import SpectralData
 # -- Table of non-test values in use:
 #    0: identity (identity terms can be treated specially so they always sort first)
 #    10: single Pauli strings
-#    200-299: pure-fermionic second-quantization terms (200: Hermitian monomial)
+#    200-299: pure-fermionic second-quantization terms (200: Hermitian monomial, 201: Hermitian binomial)
 
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
