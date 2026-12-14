@@ -27,6 +27,7 @@ class FakeNonHermitianTerm(BaseTerm):
     """
 
     key_rank = 1_000_000_001
+    term_families = frozenset({"pauli"})
 
     pauli_string: PauliString
     coefficient: complex
@@ -95,6 +96,7 @@ class FakeNumberTerm(BaseTerm):
     """
 
     key_rank = 1_000_000_002
+    term_families = frozenset({"pauli"})   # stands in for a Pauli-like term
 
     qubit: int
     total_qubits: int

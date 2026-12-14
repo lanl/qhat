@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import ClassVar, Optional, Tuple
+from typing import ClassVar, FrozenSet, Iterable, Optional, Tuple
 
 from qhat.common import controls
 from qhat.common.pauli_string import PauliString
@@ -16,6 +16,28 @@ from qhat.common.terms.spectral_data import SpectralData
 #    10: single Pauli strings
 #    200-299: pure-fermionic second-quantization terms (200: Hermitian monomial, 201: Hermitian binomial,
 #         202: anti-Hermitian binomial)
+
+def shared_term_families(terms: Iterable["BaseTerm"]) -> Optional[FrozenSet[str]]:
+    """The families that every term belongs to, ignoring terms that belong to every family.
+
+    E.g. a fermionic and a Pauli term share none, so this raises ValueError; a fermionic and a
+    bosonic term share {"second_quantization"}.  Returns None if every term is in every family
+    (such as only identities).
+    """
+    shared = None
+    first = {}   # family -> first term seen, for the error message
+    for term in terms:
+        families = term.term_families
+        if families is None:
+            continue
+        first.setdefault(families, term)
+        shared = families if shared is None else shared & families
+        if not shared:
+            raise ValueError(
+                "The terms do not share a term family: " + " and ".join(
+                    f"{term} (in {sorted(fams)})" for fams, term in first.items()) + ".")
+    return shared
+
 
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
@@ -61,6 +83,7 @@ class BaseTerm(ABC):
              cancellation, a zero `IdentityTerm` (see `combine_with`), and in both cases its matrix
              is the sum of the two matrices; and no key is shared by two term classes, and no
              `key_rank` by two classes.
+    -- Term family: set `term_families` (see the attribute below).
     -- Combining like terms and ordering (see "Combining like terms" below): choose an unused
        `key_rank`, and implement `operator_key` and `combine_with`.  A type whose operator could
        be the identity rejects it in its constructor and offers a factory (like `pauli_term`)
@@ -76,6 +99,13 @@ class BaseTerm(ABC):
     """
 
     key_rank: ClassVar[int]
+
+    # The term families this type belongs to, from narrow to broad, as a frozenset of names; `None`
+    # means every family (the identity).  A Hamiltonian needs one family that all its terms share,
+    # so a family can sit inside a larger one: a pure-fermionic term is in both "fermionic" and
+    # "second_quantization", so it can join a bosonic term in the larger family.  See
+    # `shared_term_families`.
+    term_families: ClassVar[Optional[FrozenSet[str]]]
 
     @abstractmethod
     def num_qubits(self) -> int:

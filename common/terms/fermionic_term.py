@@ -115,6 +115,8 @@ class FermionicTerm(BaseTerm):
     tensor factor (the same as Jordan-Wigner).  Other encodings are not implemented yet.
     """
 
+    term_families = frozenset({"fermionic", "second_quantization"})
+
     @abstractmethod
     def _weighted_words(self) -> Tuple[WeightedWord, ...]:
         """The complete operator as a tuple of `WeightedWord` directed products.
