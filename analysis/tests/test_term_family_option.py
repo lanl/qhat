@@ -87,6 +87,16 @@ class TestConstruction:
         assert 'term family "fermionic"' in caplog.text
         assert "Mapped fermionic operators" not in caplog.text
 
+    def test_fermionic_with_bk_is_an_error_naming_both_options(self, tmp_path,
+                                                               pure_fermion_arrays):
+        filename = tmp_path / "hamiltonian.npz"
+        np.savez(filename, **pure_fermion_arrays)
+        config = HamiltonianConfiguration()
+        config.load_second_quantization(str(filename), fermion_to_qubit_transform="BK",
+                                        term_family="fermionic")
+        with pytest.raises(ValueError, match='term_family="fermionic".*fermion_to_qubit_transform'):
+            load_numpy(config)
+
     def test_unknown_value_is_an_error_naming_the_option(self, tmp_path, pure_fermion_arrays):
         with pytest.raises(ValueError, match="term_family"):
             load(tmp_path, term_family="bosonic", **pure_fermion_arrays)
