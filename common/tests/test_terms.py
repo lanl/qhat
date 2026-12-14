@@ -81,7 +81,7 @@ TERM_EXAMPLES = {
 # NotImplementedError instead.  Remove a class once it supports the method.  The Pauli bridge is
 # unsupported for every native term (the plan's decision 3).
 NO_PAULI_BRIDGE = (HermitianMonomialTerm, HermitianBinomialTerm)
-NO_EVOLUTION_YET = (HermitianBinomialTerm,)
+NO_EVOLUTION_YET = ()
 NO_SIGN_CONTROL_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
 NO_CONTROLLED_EVOLUTION_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
 
