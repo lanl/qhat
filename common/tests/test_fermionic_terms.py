@@ -313,6 +313,16 @@ class TestHermitianBinomialFactory:
         assert hermitian_binomial_term(3, (0,), (2,), (), 0) == ()
         assert hermitian_binomial_term(3, (2,), (0,), (), 0j) == ()
 
+    def test_zero_amplitude_still_validates_the_transfer(self):
+        with pytest.raises(ValueError):
+            hermitian_binomial_term(2, (5,), (0,), (), 0)
+        with pytest.raises(ValueError):
+            hermitian_binomial_term(4, (0, 1), (2,), (), 0)
+        with pytest.raises(TypeError):
+            hermitian_binomial_term(4, (0,), (1,), (), False)
+        with pytest.raises(TypeError):
+            hermitian_binomial_term(4, (0,), (1,), (), np.array([1, 2]))
+
     def test_factory_still_validates(self):
         with pytest.raises(ValueError):
             hermitian_binomial_term(3, (0,), (0,), (), 0.5)
@@ -460,6 +470,16 @@ class TestAntiHermitianBinomialFactory:
     def test_zero_amplitude_gives_nothing(self):
         assert anti_hermitian_binomial_term(3, (0,), (2,), (), 0) == ()
         assert anti_hermitian_binomial_term(3, (2,), (0,), (), 0j) == ()
+
+    def test_zero_amplitude_still_validates_the_transfer(self):
+        with pytest.raises(ValueError):
+            anti_hermitian_binomial_term(2, (5,), (0,), (), 0)
+        with pytest.raises(ValueError):
+            anti_hermitian_binomial_term(4, (0, 1), (2,), (), 0)
+        with pytest.raises(TypeError):
+            anti_hermitian_binomial_term(4, (0,), (1,), (), False)
+        with pytest.raises(TypeError):
+            anti_hermitian_binomial_term(4, (0,), (1,), (), np.array([1, 2]))
 
     def test_factory_still_validates(self):
         with pytest.raises(ValueError):

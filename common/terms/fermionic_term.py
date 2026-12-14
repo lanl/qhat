@@ -45,8 +45,9 @@ def validate_orbitals(name: str, labels, num_qubits: int) -> Tuple[int, ...]:
     return labels
 
 
-def validate_amplitude(name: str, amplitude) -> complex:
-    """`amplitude` as a complex number, raising unless it is a finite, nonzero number."""
+def validate_amplitude(name: str, amplitude, allow_zero: bool = False) -> complex:
+    """`amplitude` as a complex number, raising unless it is a finite number, nonzero unless
+    `allow_zero` (the factories accept zero and return an empty contribution)."""
     if isinstance(amplitude, np.ndarray) and amplitude.ndim == 0:
         amplitude = amplitude[()]
     if isinstance(amplitude, bool) or not isinstance(amplitude, Number):
@@ -54,7 +55,7 @@ def validate_amplitude(name: str, amplitude) -> complex:
     amplitude = complex(amplitude)
     if not np.isfinite(amplitude):
         raise ValueError(f"{name} must be finite, got {amplitude}.")
-    if amplitude == 0:
+    if amplitude == 0 and not allow_zero:
         raise ValueError(f"{name} must be nonzero.")
     return amplitude
 
