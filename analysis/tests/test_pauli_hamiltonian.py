@@ -24,7 +24,10 @@ from qhat.analysis.hamiltonian import (
 )
 from qhat.common.hermiticity import DEFAULT_RTOL
 from qhat.common.pauli_string import PauliString
+from qhat.common.terms.anti_hermitian_binomial_term import AntiHermitianBinomialTerm
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
+from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
 from qhat.common.trotter_flattened import Trotterization
@@ -784,3 +787,58 @@ class TestCombineLikeTerms:
         np.testing.assert_allclose(H.to_dense_matrix(), expected, atol=1e-14)
 
 
+
+
+class TestTermFamilyCompatibility:
+    """`Hamiltonian` accepts one term family, with the identity allowed in either."""
+
+    PAULI = SinglePauliTerm("ZZI", 0.37)
+    MONOMIAL = HermitianMonomialTerm(3, (0, 2), -2.3)
+    HERMITIAN = HermitianBinomialTerm(3, (0,), (1,), (), 0.8 + 0.3j)
+    ANTI = AntiHermitianBinomialTerm(3, (0,), (2,), (1,), 0.4 - 0.7j)
+
+    def test_all_three_native_kinds_coexist(self):
+        terms = [self.MONOMIAL, self.HERMITIAN, self.ANTI]
+        assert Hamiltonian(terms, 3).terms() == tuple(terms)
+
+    @pytest.mark.parametrize("identity_first", [True, False])
+    @pytest.mark.parametrize("native", [MONOMIAL, HERMITIAN, ANTI])
+    def test_identity_accompanies_native_terms(self, native, identity_first):
+        identity = IdentityTerm(3, 0.61)
+        terms = [identity, native] if identity_first else [native, identity]
+        assert Hamiltonian(terms, 3).terms() == (identity, native)
+
+    @pytest.mark.parametrize("identity_first", [True, False])
+    def test_identity_accompanies_pauli_terms(self, identity_first):
+        identity = IdentityTerm(3, 0.61)
+        terms = [identity, self.PAULI] if identity_first else [self.PAULI, identity]
+        assert Hamiltonian(terms, 3).terms() == (identity, self.PAULI)
+
+    @pytest.mark.parametrize("native", [MONOMIAL, HERMITIAN, ANTI])
+    @pytest.mark.parametrize("pauli_first", [True, False])
+    def test_pauli_native_mixture_raises(self, native, pauli_first):
+        terms = [self.PAULI, native] if pauli_first else [native, self.PAULI]
+        with pytest.raises(ValueError, match="do not share a term family"):
+            Hamiltonian(terms, 3)
+
+    def test_mixture_raises_with_identity_between(self):
+        with pytest.raises(ValueError, match="do not share a term family"):
+            Hamiltonian([self.PAULI, IdentityTerm(3, 0.61), self.MONOMIAL], 3)
+
+    def test_mixture_raises_even_if_one_term_cancels(self):
+        cancelling = [self.MONOMIAL, SinglePauliTerm("XII", 0.5), SinglePauliTerm("XII", -0.5)]
+        with pytest.raises(ValueError, match="do not share a term family"):
+            Hamiltonian(cancelling, 3)
+
+    def test_native_width_mismatch_raises(self):
+        with pytest.raises(ValueError, match="Mismatch in number of qubits"):
+            Hamiltonian([self.MONOMIAL, HermitianMonomialTerm(4, (1,), 0.5)], 3)
+
+    def test_identity_only_raises(self):
+        with pytest.raises(ValueError, match="just the identity"):
+            Hamiltonian([IdentityTerm(3, 0.61)], 3)
+
+    def test_identity_plus_cancelling_native_pair_raises(self):
+        negated = HermitianMonomialTerm(3, (0, 2), 2.3)
+        with pytest.raises(ValueError, match="just the identity"):
+            Hamiltonian([IdentityTerm(3, 0.61), self.MONOMIAL, negated], 3)

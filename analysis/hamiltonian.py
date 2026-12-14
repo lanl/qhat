@@ -28,7 +28,7 @@ from qhat.common.hermiticity import (
     require_real_scalar,
 )
 from qhat.common.MixedFermionBosonOperator import MixedFermionBosonOperator
-from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.base_term import BaseTerm, shared_term_families
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 
@@ -77,7 +77,9 @@ def _combine_like_terms(terms, num_qubits):
     Validate `terms`, combine like terms, and return the result as a tuple.
 
     Raises TypeError if a term is not a `BaseTerm`, and ValueError if there are no terms, a term
-    has the wrong number of qubits, everything cancels, or only the identity remains.
+    has the wrong number of qubits, the terms share no term family (`shared_term_families`),
+    everything cancels, or only the identity remains.  Every term is checked before any are
+    combined, even if two would later cancel.
 
     Like terms (equal `operator_key()`) are summed with `combine_with`, and the sum takes the place
     of the first of them.  A sum is dropped if its spectral norm is at most `DEFAULT_RTOL` times
@@ -101,6 +103,8 @@ def _combine_like_terms(terms, num_qubits):
         if term.num_qubits() != num_qubits:
             raise ValueError(f"Mismatch in number of qubits.  Term {term} has "
                              f"{term.num_qubits()} qubits but should have {num_qubits}.")
+    # All terms must share a family, even a term that later cancels
+    shared_term_families(terms)
     # Group like terms.  `groups` is a dict (insertion-ordered, so a group stays where its first
     # term was): operator key -> (combined term so far or None if it cancelled exactly, largest
     # spectral norm among its inputs).

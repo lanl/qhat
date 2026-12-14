@@ -46,6 +46,7 @@ class SinglePauliTerm(BaseTerm):
     """
 
     key_rank = 10
+    term_families = frozenset({"pauli", "qubit"})
 
     pauli_string: PauliString
     coefficient: float
