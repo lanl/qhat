@@ -408,18 +408,25 @@ class Hamiltonian:
 
         `term_family` is "pauli" (the default: map to Pauli strings with `fermion_mapping`) or
         "fermionic" (native terms: one `IdentityTerm` for the constant, then monomials and Hermitian
-        binomials, in order of first appearance in the tensors).  Native terms do not use the
-        mapping, but a mapping name is still checked.  Either way the validated
+        binomials, in order of first appearance in the tensors).  Native terms use the
+        occupation basis, which is Jordan-Wigner, so "fermionic" requires `fermion_mapping` "JW";
+        any other mapping is an error until it is supported.  Either way the validated
         InteractionOperator is kept as the core operator.
         """
         if term_family not in TERM_FAMILIES:
             raise ValueError(
                 f"term_family must be one of {TERM_FAMILIES}, got {term_family!r}.")
         constant, _ = _validate_fermionic_tensors(constant, one_body, two_body)
-        if isinstance(fermion_mapping, str):
-            if term_family == "fermionic" and fermion_mapping not in fermionic_mapping:
+        if term_family == "fermionic":
+            if isinstance(fermion_mapping, str) and fermion_mapping not in fermionic_mapping:
                 raise ValueError(f"Unknown fermion mapping {fermion_mapping!r}; "
                                  f"expected one of {tuple(fermionic_mapping)}.")
+            if fermion_mapping != "JW":
+                # TODO: accept BK (and custom mappings) once native terms store their encoding.
+                raise ValueError(
+                    f"term_family=\"fermionic\" supports only the \"JW\" fermion mapping "
+                    f"(fermion_to_qubit_transform) so far, got {fermion_mapping!r}.")
+        elif isinstance(fermion_mapping, str):
             fermion_mapping = fermionic_mapping[fermion_mapping]
         operator = InteractionOperator(constant, one_body, two_body)
         if term_family == "fermionic":

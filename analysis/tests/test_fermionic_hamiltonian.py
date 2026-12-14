@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from openfermion import InteractionOperator
+from openfermion import InteractionOperator, bravyi_kitaev, jordan_wigner
 
 from qhat.analysis.hamiltonian import (
     Hamiltonian, _convert_to_openfermion, _directed_word, _fermionic_terms)
@@ -193,6 +193,16 @@ def test_unknown_term_family_and_mapping_are_errors():
     with pytest.raises(ValueError, match="Unknown fermion mapping"):
         Hamiltonian.from_fermionic_second_quantization(
             constant, h1, h2, "XX", term_family="fermionic")
+
+
+@pytest.mark.parametrize("mapping", ["BK", bravyi_kitaev, jordan_wigner])
+def test_fermionic_family_rejects_mappings_other_than_jw(mapping):
+    """Native terms are Jordan-Wigner only for now, so another mapping, or any callable, must not
+    be dropped silently."""
+    constant, h1, h2 = random_hermitian_tensors(3, 2)
+    with pytest.raises(ValueError, match="fermion_to_qubit_transform"):
+        Hamiltonian.from_fermionic_second_quantization(
+            constant, h1, h2, mapping, term_family="fermionic")
 
 
 def test_default_is_still_pauli():
