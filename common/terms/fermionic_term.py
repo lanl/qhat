@@ -5,6 +5,8 @@ from typing import NamedTuple, Tuple
 import numpy as np
 
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.fermion_expression import FermionExpression
+from qhat.common.terms.fermion_words import pack_weighted_words
 from qhat.common.terms.identity_term import IdentityTerm
 
 class WeightedWord(NamedTuple):
@@ -109,8 +111,8 @@ class FermionicTerm(BaseTerm):
 
     A subclass stores its coefficient in a field named `coefficient` and the register width in
     `_num_qubits`, and describes itself to the shared code as a list of weighted, directed products
-    (`_weighted_words`).  This base then provides `num_qubits`, `combine_with` and
-    `to_dense_matrix` once.
+    (`_weighted_words`).  This base then provides `num_qubits`, `combine_with`,
+    `to_fermion_expression` and `to_dense_matrix` once.
 
     The dense matrix uses the occupation basis: orbital p is qubit p, and qubit 0 is the leftmost
     tensor factor (the same as Jordan-Wigner).  Other encodings are not implemented yet.
@@ -143,6 +145,11 @@ class FermionicTerm(BaseTerm):
             # An exactly cancelled sum is zero, which no fermionic term can hold.
             return IdentityTerm(self._num_qubits, 0.0)
         return self._with_coefficient(total)
+
+    def to_fermion_expression(self) -> FermionExpression:
+        """This term as an expression of the full register width, for commutators.  E.g. a
+        monomial -2 n_0 n_3 on 4 orbitals is {PackedWord(0, 0, 0b1001, 0): -2}."""
+        return FermionExpression(self._num_qubits, pack_weighted_words(self._weighted_words()))
 
     def to_dense_matrix(self):
         return dense_matrix_from_words(self._num_qubits, self._weighted_words())

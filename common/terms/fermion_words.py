@@ -105,3 +105,38 @@ def expand_empty_checks(expression) -> Dict[PackedWord, complex]:
                 break
             subset = (subset - 1) & empty
     return collect_nonzero(out)
+
+
+def bracket_words(left, right) -> Dict[PackedWord, complex]:
+    """The commutator `[left, right]` of two expressions, with empty checks left unexpanded.
+
+    E.g. [a+_0 a_1, a+_1 a_2] is a+_0 (1 - n_1) a_2 - (-a+_0 n_1 a_2), which `expand_empty_checks`
+    turns into a+_0 a_2.  Pairs of words with no orbital in common are skipped: they commute.
+    """
+    out = defaultdict(int)
+    for a, u in left.items():
+        active = a.create | a.annihilate
+        support = active | a.occupied | a.empty
+        for b, v in right.items():
+            other = b.create | b.annihilate
+            if not ((active & (other | b.occupied | b.empty)) or (other & support)):
+                continue
+            for first, second, sign in ((a, b, 1), (b, a, -1)):
+                result = multiply_words(first, second)
+                if result is not None:
+                    word, crossing = result
+                    out[word] += sign * crossing * u * v
+    return collect_nonzero(out)
+
+
+def adjoint_word(word: PackedWord) -> Tuple[PackedWord, int]:
+    """The adjoint of the word as `(word, sign)`; the weight must also be conjugated.
+
+    Reversing the letters swaps create with annihilate and turns the increasing order into a
+    decreasing one.  Putting it back costs -1 when the word has k create or annihilate letters
+    and k (k - 1) / 2 is odd.  E.g. (a+_0 a_1)^+ = a+_1 a_0 = -a_0 a+_1, which is `-1` times
+    the word with create 1 and annihilate 0.
+    """
+    odd = (word.create | word.annihilate).bit_count()
+    sign = -1 if (odd * (odd - 1) // 2) % 2 else 1
+    return PackedWord(word.annihilate, word.create, word.occupied, word.empty), sign
