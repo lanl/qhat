@@ -9,6 +9,10 @@ fermionic signs, never through Pauli strings or dense matrices.  The norm of eac
 bounded by `norm_bound_words`, and the triangle inequality is applied to the inner sums, as in the
 Pauli estimator.  The ordered terms H_0, H_1, ... are the circuit's sequence, with H_0 the outer
 factor of the symmetric (Strang) step.
+
+TODO: Monte Carlo sampling for native terms, and unifying this evaluator with the Pauli estimator
+      path, are a future task (see the matching TODO in `encode_ramped_trotter`).  This evaluator
+      is exact and is not given the `error_coeff_*` options.
 """
 
 from math import fsum
