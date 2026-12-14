@@ -32,6 +32,17 @@ from qhat.common.trotter_flattened import Trotterization
 from .term_helpers import FakeNonHermitianTerm, FakeNumberTerm
 
 
+class CancellingTerm(FakeNumberTerm):
+    """A `FakeNumberTerm` whose exact cancellation gives `IdentityTerm(width, 0.0)`."""
+    key_rank = 1_000_000_003
+
+    def combine_with(self, other):
+        total = self.coefficient + other.coefficient
+        if total == 0.0:
+            return IdentityTerm(self.total_qubits, 0.0)
+        return CancellingTerm(self.qubit, self.total_qubits, total)
+
+
 def dense_pauli_dict(H):
     """Return the Pauli strings of a Hamiltonian as {dense string: coefficient}."""
     return {pauli.to_dense(): coef for pauli, coef in H.to_pauli_strings().items()}
@@ -690,6 +701,47 @@ class TestCombineLikeTerms:
         H = Hamiltonian([FakeNumberTerm(0, 2, 1.0), SinglePauliTerm("ZI", 1.0),
                          FakeNumberTerm(0, 2, 2.0)], 2)
         assert H.terms() == (FakeNumberTerm(0, 2, 3.0), SinglePauliTerm("ZI", 1.0))
+
+    # Exact cancellation of a term whose `combine_with` returns an `IdentityTerm`, as the
+    # fermionic terms will do.  The group stays empty at its position until the next like term.
+    def test_cancelled_group_restarts_with_next_like_term(self):
+        a, b = 0.37, 1.9
+        H = Hamiltonian([CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", b),
+                         CancellingTerm(0, 2, -a), CancellingTerm(0, 2, a)], 2)
+        assert H.terms() == (CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", b))
+
+    def test_cancelled_group_keeps_first_position(self):
+        a = 0.37
+        H = Hamiltonian([CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -a), SinglePauliTerm("XI", 0.6),
+                         CancellingTerm(0, 2, 0.81)], 2)
+        assert H.terms() == (CancellingTerm(0, 2, 0.81), SinglePauliTerm("ZZ", 1.9),
+                             SinglePauliTerm("XI", 0.6))
+
+    def test_cancelled_group_is_dropped_at_the_end(self):
+        a = 0.37
+        H = Hamiltonian([CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -a)], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.9),)
+
+    def test_restarted_group_uses_largest_norm_for_tolerance(self):
+        # After A, -A the sum restarts with the small remainder; it is small compared with the
+        # largest input (1e6), so the final relative tolerance drops it.
+        big, small = 1e6, 0.5 * DEFAULT_RTOL * 1e6
+        H = Hamiltonian([CancellingTerm(0, 2, big), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -big), CancellingTerm(0, 2, small)], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.9),)
+
+    def test_restarted_group_above_tolerance_is_kept(self):
+        big, kept = 1e6, 2 * DEFAULT_RTOL * 1e6
+        H = Hamiltonian([CancellingTerm(0, 2, big), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -big), CancellingTerm(0, 2, kept)], 2)
+        assert H.terms() == (CancellingTerm(0, 2, kept), SinglePauliTerm("ZZ", 1.9))
+
+    def test_identity_a_minus_a_a_still_sums(self):
+        H = Hamiltonian([IdentityTerm(2, 0.37), SinglePauliTerm("ZZ", 1.9),
+                         IdentityTerm(2, -0.37), IdentityTerm(2, 0.37)], 2)
+        assert H.terms() == (IdentityTerm(2, 0.37), SinglePauliTerm("ZZ", 1.9))
 
     def test_all_terms_cancel_raises(self):
         with pytest.raises(ValueError, match="cancel"):
