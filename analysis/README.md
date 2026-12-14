@@ -168,6 +168,11 @@ support the following inputs source:
   This function accepts optional parameters for specifying fermion-to-qubit and boson-to-qubit
   transformations:
   - `fermion_to_qubit_transform`: Transformation method (default: "JW" for Jordan-Wigner)
+  - `term_family`: Family of terms that represents a pure-fermion Hamiltonian.  "pauli" (the
+    default) maps the tensors to Pauli strings with `fermion_to_qubit_transform`.  "fermionic"
+    keeps native fermionic terms, which do not use the qubit mapping.  It is an error with
+    fermion-boson input.  The TOML output records this option only when you set it; the log
+    records the family that was used.
   - `boson_to_qubit_transform`: Boson transformation method (default: "binary")
   - `max_bosons_per_state`: Maximum bosons per state (required for bosonic systems, default: None)
 
