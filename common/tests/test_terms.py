@@ -22,6 +22,7 @@ from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.anti_hermitian_binomial_term import AntiHermitianBinomialTerm
 from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
 from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
@@ -58,6 +59,13 @@ TERM_EXAMPLES = {
         HermitianBinomialTerm(4, (0,), (2,), (1,), -0.8 + 0.6j, **kw),   # cancels the first
         HermitianBinomialTerm(4, (0,), (2,), (), 0.8 - 0.6j, **kw),
         HermitianBinomialTerm(5, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+    ],
+    AntiHermitianBinomialTerm: lambda **kw: [
+        AntiHermitianBinomialTerm(4, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+        AntiHermitianBinomialTerm(4, (0,), (2,), (1,), 0.3 + 0.2j, **kw),
+        AntiHermitianBinomialTerm(4, (0,), (2,), (1,), -0.8 + 0.6j, **kw),   # cancels the first
+        AntiHermitianBinomialTerm(4, (0,), (2,), (), 0.8 - 0.6j, **kw),
+        AntiHermitianBinomialTerm(5, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
     ],
     # Test-only, so that the contract's checks for non-Hermitian terms run.
     FakeNonHermitianTerm: lambda **kw: [
