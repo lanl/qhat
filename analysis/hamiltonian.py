@@ -29,6 +29,8 @@ from qhat.common.hermiticity import (
 )
 from qhat.common.MixedFermionBosonOperator import MixedFermionBosonOperator
 from qhat.common.terms.base_term import BaseTerm, shared_term_families
+from qhat.common.terms.hermitian_binomial_term import hermitian_binomial_term
+from qhat.common.terms.hermitian_monomial_term import monomial_term
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 
@@ -69,6 +71,109 @@ def _pauli_terms_from_qubit_operator(qubit_operator, num_qubits):
     # integrals are complex, even for a Hermitian Hamiltonian; make them real here.
     pauli_strings = real_pauli_coefficients(qubit_operator.terms)
     return [pauli_term(ps, c, num_qubits) for ps, c in pauli_strings.items()]
+
+# -------------------------------------------------------------------------------------------------
+
+TERM_FAMILIES = ("pauli", "fermionic")
+
+def _sorting_sign(labels, descending=False):
+    """The sign of the permutation that sorts `labels` (ascending, or descending), e.g. (3, 0) -> -1."""
+    sign = 1
+    for i, x in enumerate(labels):
+        for y in labels[i + 1:]:
+            if (x < y) if descending else (x > y):
+                sign = -sign
+    return sign
+
+def _directed_word(coefficient, creators, annihilators):
+    """
+    Reduce `coefficient * a+_c0 a+_c1 ... a_a0 a_a1 ...` (as written) to canonical directed form.
+
+    Returns `(weight, occupied, create, annihilate)`, or None if the word is zero (a repeated
+    creator or annihilator).  A label that is both created and annihilated becomes a spectator
+    (`occupied`).  The tuples are ascending, as in `WeightedWord`: the word is written with `create`
+    ascending and `annihilate` descending, so swapping the tuples gives the reverse.  E.g. a+_0 a+_2 a_2 a_1 is `(1, (2,), (0,), (1,))` and a+_2 a+_0 a_2 a_1
+    is `(-1, (2,), (0,), (1,))`.
+    """
+    if len(set(creators)) < len(creators) or len(set(annihilators)) < len(annihilators):
+        return None
+    letters = [(p, True) for p in creators] + [(p, False) for p in annihilators]
+    occupied = []
+    for label in sorted(set(creators) & set(annihilators)):
+        i = letters.index((label, True))
+        j = letters.index((label, False))
+        # Move the annihilator next to its creator, then a+_p a_p is n_p, which commutes with the rest
+        if (j - i - 1) % 2:
+            coefficient = -coefficient
+        del letters[j], letters[i]
+        occupied.append(label)
+    create = tuple(p for p, is_create in letters if is_create)
+    annihilate = tuple(p for p, is_create in letters if not is_create)
+    coefficient *= _sorting_sign(create) * _sorting_sign(annihilate, descending=True)
+    return coefficient, tuple(sorted(occupied)), tuple(sorted(create)), tuple(sorted(annihilate))
+
+def _collect_directed_words(one_body, two_body):
+    """
+    The nonzero entries of the tensors reduced to directed words and summed per direction.
+
+    Returns a dict from `(occupied, create, annihilate)` to a pair `(forward, backward)`, where the
+    key has the smaller active tuple as `create` and `forward` and `backward` are the summed
+    weights of that word and its reverse.  Entries are read once, in written order
+    (`one_body[p,q]` is a+_p a_q, `two_body[p,q,r,s]` is a+_p a+_q a_r a_s); the dict keeps the
+    order of first appearance.
+    """
+    collected = {}
+    def add(weight, creators, annihilators):
+        word = _directed_word(weight, creators, annihilators)
+        if word is None:
+            return
+        weight, occupied, create, annihilate = word
+        if annihilate < create:
+            key, slot = (occupied, annihilate, create), 1
+        else:
+            key, slot = (occupied, create, annihilate), 0
+        pair = list(collected.get(key, (0, 0)))
+        pair[slot] += weight
+        collected[key] = tuple(pair)
+    for p, q in np.argwhere(one_body != 0):
+        add(complex(one_body[p, q]), (int(p),), (int(q),))
+    for p, q, r, s in np.argwhere(two_body != 0):
+        add(complex(two_body[p, q, r, s]), (int(p), int(q)), (int(r), int(s)))
+    return collected
+
+def _fermionic_terms(constant, one_body, two_body, rtol=DEFAULT_RTOL):
+    """
+    Native fermionic terms for validated tensors: the constant, then one term per direction pair.
+
+    A transfer and its reverse must have conjugate weights (a Hermitian input), and one binomial
+    with g = (forward + conj(backward)) / 2 stands for both.  A diagonal weight (a spectator
+    product) must be real.  Both checks, and the dropping of a net weight of zero, use `rtol`
+    times the largest collected weight.  Raises ValueError naming the orbitals otherwise.
+    """
+    num_qubits = one_body.shape[0]
+    collected = _collect_directed_words(one_body, two_body)
+    scale = max((abs(w) for pair in collected.values() for w in pair), default=0.0)
+    terms = list(monomial_term(num_qubits, (), constant))
+    for (occupied, create, annihilate), (forward, backward) in collected.items():
+        if not create:
+            if abs(forward.imag) > rtol * scale:
+                raise ValueError(
+                    f"Diagonal weight {forward} on orbitals {occupied} is not real, so the "
+                    f"Hamiltonian is not Hermitian.")
+            weight = forward.real
+            if abs(weight) > rtol * scale:
+                terms.extend(monomial_term(num_qubits, occupied, weight))
+            continue
+        if abs(backward - forward.conjugate()) > rtol * scale:
+            raise ValueError(
+                f"Transfer create {create}, annihilate {annihilate}, occupied {occupied} has "
+                f"weight {forward} but its reverse has {backward}, not the conjugate, so the "
+                f"Hamiltonian is not Hermitian.")
+        amplitude = (forward + backward.conjugate()) / 2
+        if abs(amplitude) > rtol * scale:
+            terms.extend(hermitian_binomial_term(
+                num_qubits, create, annihilate, occupied, amplitude))
+    return terms
 
 # -------------------------------------------------------------------------------------------------
 
@@ -294,17 +399,33 @@ class Hamiltonian:
         # from here we assume that pauli_strings is a collection of (pauli string, coefficient)
         return cls([pauli_term(ps, c, num_qubits) for ps, c in pauli_strings], num_qubits)
     @classmethod
-    def from_fermionic_second_quantization(cls, constant, one_body, two_body, fermion_mapping):
+    def from_fermionic_second_quantization(
+            cls, constant, one_body, two_body, fermion_mapping, *, term_family="pauli"):
         """
         Construct a Hamiltonian from fermionic second-quantization tensors in the OpenFermion
         convention.  `fermion_mapping` is a name in `fermionic_mapping` or a callable that maps an
         InteractionOperator to a QubitOperator.
+
+        `term_family` is "pauli" (the default: map to Pauli strings with `fermion_mapping`) or
+        "fermionic" (native terms: one `IdentityTerm` for the constant, then monomials and Hermitian
+        binomials, in order of first appearance in the tensors).  Native terms do not use the
+        mapping, but a mapping name is still checked.  Either way the validated
+        InteractionOperator is kept as the core operator.
         """
+        if term_family not in TERM_FAMILIES:
+            raise ValueError(
+                f"term_family must be one of {TERM_FAMILIES}, got {term_family!r}.")
         constant, _ = _validate_fermionic_tensors(constant, one_body, two_body)
         if isinstance(fermion_mapping, str):
+            if term_family == "fermionic" and fermion_mapping not in fermionic_mapping:
+                raise ValueError(f"Unknown fermion mapping {fermion_mapping!r}; "
+                                 f"expected one of {tuple(fermionic_mapping)}.")
             fermion_mapping = fermionic_mapping[fermion_mapping]
         operator = InteractionOperator(constant, one_body, two_body)
-        terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
+        if term_family == "fermionic":
+            terms = _fermionic_terms(constant, np.asarray(one_body), np.asarray(two_body))
+        else:
+            terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
         return cls(terms, operator.n_qubits, core_operator=operator)
     @classmethod
     def from_fermion_boson_second_quantization(
