@@ -5,12 +5,37 @@ commutators are taken.  Unlike a QHAT term it may be zero, anti-Hermitian, or ha
 diagonal, e.g. [B(1), B(i)] = -2i (n_0 - n_1).  It always keeps the register width.
 """
 
-from numbers import Number
+from numbers import Integral, Number
 from typing import Dict, Mapping
 
 from qhat.common.terms.fermion_words import (
     PackedWord, adjoint_word, bracket_words, collect_nonzero, expand_empty_checks)
 from qhat.common.terms.identity_term import IdentityTerm
+
+
+def _check_word(word, num_qubits: int):
+    """Raise unless `word` is a `PackedWord` of nonnegative masks below bit `num_qubits`, with at
+    most one letter per orbital and even parity.  E.g. a+_0 a_1 on 2 orbitals passes; a+_0 a+_1
+    with a_0 also on orbital 0 (`PackedWord(3, 1, 0, 0)`), a+_0 a_5 on 2 orbitals and a lone
+    a+_0 do not."""
+    if not isinstance(word, PackedWord):
+        raise TypeError(f"FermionExpression words must be PackedWord, got {word!r}.")
+    support = word.create | word.annihilate | word.occupied | word.empty
+    if support >> num_qubits:   # also catches a negative mask
+        raise ValueError(f"Word {word} acts on an orbital outside range({num_qubits}).")
+    if sum(mask.bit_count() for mask in word) != support.bit_count():
+        raise ValueError(f"Word {word} gives an orbital more than one letter.")
+    # Odd-parity words are rejected because the bracket code assumes even parity.  Supporting
+    # them would need at least:
+    # - `bracket_words`: skip a pair with no shared orbital only if one word is even (two odd
+    #   words on separate orbitals anticommute, so their commutator is not zero);
+    # - a decision on the bracket for two odd operators (commutator or anticommutator);
+    # - `norm_bound` (row 12) and any Hermitian decomposition re-derived, since they pair a
+    #   word with its reverse on the same spectators;
+    # - dense tests with odd words, whose Jordan-Wigner strings do not cancel.
+    # `multiply_words`, `adjoint_word` and `expand_empty_checks` are already general.
+    if (word.create | word.annihilate).bit_count() % 2:
+        raise ValueError(f"FermionExpression needs even-parity words, got {word}.")
 
 
 class FermionExpression:
@@ -19,14 +44,25 @@ class FermionExpression:
     Equality compares the operators (after `expand_empty_checks`), so the order of insertion and
     unexpanded empty checks do not matter.  It is not hashable.  E.g. the empty expression of
     width 4 is the zero operator on 4 orbitals; `terms.to_fermion_expression()` makes the others.
+
+    Every word must have even parity (an even number of create and annihilate letters), as every
+    physical Hamiltonian term and every bracket of such terms does, at most one letter per
+    orbital, and no orbital at or above `num_qubits`.  E.g. a lone a+_0 is rejected.
     """
 
     __slots__ = ("_num_qubits", "_words")
     __hash__ = None
 
     def __init__(self, num_qubits: int, words: Mapping[PackedWord, complex]):
+        if isinstance(num_qubits, bool) or not isinstance(num_qubits, Integral):
+            raise TypeError(f"num_qubits must be an integer, not {num_qubits!r}.")
+        if num_qubits < 1:
+            raise ValueError(f"num_qubits must be a positive integer, not {num_qubits!r}.")
+        for word in words:
+            _check_word(word, num_qubits)
+        words = collect_nonzero(words)
         object.__setattr__(self, "_num_qubits", int(num_qubits))
-        object.__setattr__(self, "_words", collect_nonzero(words))
+        object.__setattr__(self, "_words", words)
 
     def __setattr__(self, name, value):
         raise AttributeError("FermionExpression is immutable.")
