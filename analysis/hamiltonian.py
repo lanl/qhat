@@ -484,17 +484,35 @@ def _convert_to_openfermion(f1in, f2in, integral_convention):
 
 # -------------------------------------------------------------------------------------------------
 
+def _term_family_setting(config_hamiltonian):
+    """The user's `term_family`, or "pauli" when unset.  An unknown value is an error, so the
+    mixed fermion-boson branch cannot ignore it."""
+    term_family = config_hamiltonian.term_family
+    if term_family is None:
+        return "pauli"
+    if term_family not in TERM_FAMILIES:
+        raise ValueError(f"term_family must be one of {TERM_FAMILIES}, got {term_family!r}.")
+    return term_family
+
 def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral_convention="openfermion"):
     f1, f2 = _convert_to_openfermion(f1, f2, integral_convention)
     fermion_mapping = config_hamiltonian.fermion_to_qubit_transform
+    term_family = _term_family_setting(config_hamiltonian)
     if bs is None and fb is None:
         # pure-fermion case
-        H = Hamiltonian.from_fermionic_second_quantization(f0, f1, f2, fermion_mapping)
-        logger.info(f"Fermionic second-quantization Hamiltonian uses {H.num_qubits()} qubits.")
-        logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+        H = Hamiltonian.from_fermionic_second_quantization(
+            f0, f1, f2, fermion_mapping, term_family=term_family)
+        logger.info(f"Fermionic second-quantization Hamiltonian uses term family \"{term_family}\" "
+                    f"and {H.num_qubits()} qubits.")
+        if term_family == "pauli":
+            logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
         return H
     else:
         # mixed fermion-boson case (currently no pure-boson case)
+        if term_family == "fermionic":
+            raise ValueError(
+                "term_family=\"fermionic\" is not supported for mixed fermion-boson input. "
+                "Use term_family=\"pauli\", or remove the bosonic terms.")
         if bs is None or fb is None:
             raise ValueError(
                     "Second-quantization Hamiltonians with bosons must provide both the "
