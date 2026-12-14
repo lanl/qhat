@@ -16,6 +16,11 @@ register it with `register_commutes`, once per unordered pair.  A pair with no f
 from typing import Callable, Dict, Tuple
 
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.anti_hermitian_binomial_term import AntiHermitianBinomialTerm
+from qhat.common.terms.fermion_expression import commutator
+from qhat.common.terms.fermionic_term import FermionicTerm
+from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
+from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
 
@@ -79,3 +84,42 @@ def _commutes_single_pauli(a: SinglePauliTerm, b: SinglePauliTerm) -> bool:
             f"Cannot compare Pauli terms on {a.pauli_string.num_qubits} and "
             f"{b.pauli_string.num_qubits} qubits.")
     return ((a._x_mask & b._z_mask) ^ (a._z_mask & b._x_mask)).bit_count() & 1 == 0
+
+
+def _active_and_support_masks(term: FermionicTerm) -> Tuple[int, int]:
+    """Bit masks (orbitals a term moves particles on, every orbital it touches).
+
+    E.g. B_01 with spectator 2 gives (0b011, 0b111); a density n_0 n_2 gives (0, 0b101).
+    """
+    active = support = 0
+    for word in term.to_fermion_expression().words:
+        word_active = word.create | word.annihilate
+        active |= word_active
+        support |= word_active | word.occupied | word.empty
+    return active, support
+
+
+def _commutes_fermionic(a: FermionicTerm, b: FermionicTerm) -> bool:
+    """Native terms commute if neither moves particles on an orbital the other touches, else if
+    their exact bracket is zero.
+
+    The first case includes any two densities.  E.g. n_0 and B_12 commute by the first rule;
+    B_01 and B_12 do not, and B(1) and B(i) on the same orbitals give a nonzero diagonal.  The
+    bracket is exact (see `FermionExpression.is_zero`), so a rounding residue counts as "not
+    known to commute".  It never goes through Pauli strings.
+    """
+    if a.num_qubits() != b.num_qubits():
+        raise ValueError(
+            f"Cannot compare fermionic terms on {a.num_qubits()} and {b.num_qubits()} qubits.")
+    active_a, support_a = _active_and_support_masks(a)
+    active_b, support_b = _active_and_support_masks(b)
+    if not (active_a & support_b or active_b & support_a):
+        return True
+    return commutator(a, b).is_zero()
+
+
+# One function serves every unordered pair of the three native kinds, same-type pairs included.
+_NATIVE_KINDS = (HermitianMonomialTerm, HermitianBinomialTerm, AntiHermitianBinomialTerm)
+for _index, _type_a in enumerate(_NATIVE_KINDS):
+    for _type_b in _NATIVE_KINDS[_index:]:
+        register_commutes(_type_a, _type_b)(_commutes_fermionic)
