@@ -11,6 +11,7 @@ dicts; `expand_empty_checks` gives the canonical form, which is equal for equal 
 """
 
 from collections import defaultdict
+from math import fsum
 from typing import Dict, NamedTuple, Optional, Tuple
 
 
@@ -140,3 +141,25 @@ def adjoint_word(word: PackedWord) -> Tuple[PackedWord, int]:
     odd = (word.create | word.annihilate).bit_count()
     sign = -1 if (odd * (odd - 1) // 2) % 2 else 1
     return PackedWord(word.annihilate, word.create, word.occupied, word.empty), sign
+
+
+def norm_bound_words(canonical) -> float:
+    """An upper bound on the spectral norm of a canonical expression (no empty checks).
+
+    A word and its reverse on the same occupied spectators act as a 2x2 block with singular values
+    |a| and |b| (weights a and b; a missing reverse has weight 0), so the pair counts max(|a|, |b|).
+    A diagonal word counts |weight|.  The pairs are added, so overlapping words can make the sum
+    larger than the norm.  E.g. {a+_0 a_1: 3, a+_1 a_0: -4} gives 4 (the exact norm), and
+    n_0 - n_1 gives 2 (the exact norm is 1).
+    """
+    magnitudes = []
+    counted = set()
+    for word, weight in canonical.items():
+        if word.empty:
+            raise ValueError("Expand the empty checks (expand_empty_checks) before bounding.")
+        if word in counted:
+            continue
+        reverse = PackedWord(word.annihilate, word.create, word.occupied, 0)
+        magnitudes.append(max(abs(weight), abs(canonical.get(reverse, 0))))
+        counted.add(reverse)
+    return fsum(magnitudes)

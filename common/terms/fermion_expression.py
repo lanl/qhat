@@ -9,7 +9,7 @@ from numbers import Integral, Number
 from typing import Dict, Mapping
 
 from qhat.common.terms.fermion_words import (
-    PackedWord, adjoint_word, bracket_words, collect_nonzero, expand_empty_checks)
+    PackedWord, adjoint_word, bracket_words, collect_nonzero, expand_empty_checks, norm_bound_words)
 from qhat.common.terms.identity_term import IdentityTerm
 
 
@@ -171,3 +171,13 @@ def nested_commutator(*operands) -> FermionExpression:
         accumulated = FermionExpression(
             accumulated.num_qubits, bracket_words(operand._words, accumulated._words))
     return accumulated.canonical()
+
+
+def norm_bound(operand) -> float:
+    """An upper bound on the spectral norm of an expression, fermionic term or identity term.
+
+    The empty checks are expanded first.  The bound is exact for one word with its reverse and can
+    exceed the norm when words overlap: [B_01, K_01] = -2 (n_0 - n_1) has bound 4, norm 2.
+    See `norm_bound_words`.
+    """
+    return norm_bound_words(as_expression(operand).canonical()._words)
