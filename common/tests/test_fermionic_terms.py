@@ -286,7 +286,7 @@ class TestHermitianBinomialTerm:
         with pytest.raises(NotImplementedError):
             term.to_pauli_strings()
         with pytest.raises(NotImplementedError):
-            term.generate_evolution_operator(0.3)
+            term.generate_evolution_operator(0.3, ctrl_values=(1,))
         with pytest.raises(NotImplementedError):
             term.sign_controlled()
 
