@@ -22,6 +22,7 @@ from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
 from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
@@ -51,6 +52,13 @@ TERM_EXAMPLES = {
         HermitianMonomialTerm(4, (1,), 0.7, **kw),
         HermitianMonomialTerm(3, (1,), 0.7, **kw),
     ],
+    HermitianBinomialTerm: lambda **kw: [
+        HermitianBinomialTerm(4, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+        HermitianBinomialTerm(4, (0,), (2,), (1,), 0.3 + 0.2j, **kw),
+        HermitianBinomialTerm(4, (0,), (2,), (1,), -0.8 + 0.6j, **kw),   # cancels the first
+        HermitianBinomialTerm(4, (0,), (2,), (), 0.8 - 0.6j, **kw),
+        HermitianBinomialTerm(5, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+    ],
     # Test-only, so that the contract's checks for non-Hermitian terms run.
     FakeNonHermitianTerm: lambda **kw: [
         FakeNonHermitianTerm("XZI", 0.5j, **kw),
@@ -62,7 +70,7 @@ TERM_EXAMPLES = {
 
 # Classes whose circuits and Pauli conversion are not implemented yet.  Their contract tests check
 # that these methods raise NotImplementedError instead.  Remove a class once it supports them.
-NO_CIRCUITS_YET = (HermitianMonomialTerm,)
+NO_CIRCUITS_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
 
 
 def _expect_unimplemented(term, call):

@@ -1,5 +1,5 @@
 from abc import abstractmethod
-from numbers import Integral
+from numbers import Integral, Number
 from typing import NamedTuple, Tuple
 
 import numpy as np
@@ -43,6 +43,64 @@ def validate_orbitals(name: str, labels, num_qubits: int) -> Tuple[int, ...]:
     if any(a >= b for a, b in zip(labels, labels[1:])):
         raise ValueError(f"{name} must be strictly increasing, got {labels}.")
     return labels
+
+
+def validate_amplitude(name: str, amplitude) -> complex:
+    """`amplitude` as a complex number, raising unless it is a finite, nonzero number."""
+    if isinstance(amplitude, np.ndarray) and amplitude.ndim == 0:
+        amplitude = amplitude[()]
+    if isinstance(amplitude, bool) or not isinstance(amplitude, Number):
+        raise TypeError(f"{name} must be a number, got {type(amplitude).__name__} {amplitude!r}.")
+    amplitude = complex(amplitude)
+    if not np.isfinite(amplitude):
+        raise ValueError(f"{name} must be finite, got {amplitude}.")
+    if amplitude == 0:
+        raise ValueError(f"{name} must be nonzero.")
+    return amplitude
+
+
+def validate_transfer(num_qubits: int, create, annihilate, occupied):
+    """The `(create, annihilate, occupied)` tuples of a transfer, validated in canonical form.
+
+    Each is a strictly increasing tuple in range.  The active tuples are nonempty, of equal length
+    and in canonical orientation (`create < annihilate` as tuples, e.g. (0, 3) < (1, 4)).  No label
+    has two roles.  E.g. `create=(0,), annihilate=(2,), occupied=(1,)` is a hop from 2 to 0 past a
+    spectator.  Use `orient_transfer` first if the orientation is not known.
+    """
+    create = validate_orbitals("create", create, num_qubits)
+    annihilate = validate_orbitals("annihilate", annihilate, num_qubits)
+    occupied = validate_orbitals("occupied", occupied, num_qubits)
+    if not create or len(create) != len(annihilate):
+        raise ValueError(f"create {create} and annihilate {annihilate} must be nonempty and of "
+                         f"equal length.")
+    labels = create + annihilate + occupied
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"create {create}, annihilate {annihilate} and occupied {occupied} "
+                         f"must not share an orbital.")
+    if not create < annihilate:
+        raise ValueError(f"create {create} must sort before annihilate {annihilate}; swap them "
+                         f"and use the reverse amplitude (the term factories do this).")
+    return create, annihilate, occupied
+
+
+def orient_transfer(create, annihilate):
+    """`(create, annihilate, swapped)` with the smaller tuple first.  `swapped` says the two were
+    exchanged, so the amplitude must change to its reverse weight.  E.g. ((1, 4), (0, 3)) gives
+    ((0, 3), (1, 4), True).  Equal tuples are returned unswapped (validation rejects them)."""
+    create, annihilate = tuple(create), tuple(annihilate)
+    if annihilate < create:
+        return annihilate, create, True
+    return create, annihilate, False
+
+
+def transfer_words(amplitude, create, annihilate, occupied, reverse_sign: int):
+    """The two directed products of `amplitude * T + reverse_sign * conj(amplitude) * T^+`.
+
+    `reverse_sign` is +1 for the Hermitian binomial and -1 for the anti-Hermitian one.  E.g. for
+    amplitude g, create (0,), annihilate (1,): `g a+_0 a_1` and `reverse_sign conj(g) a+_1 a_0`.
+    """
+    return (WeightedWord(amplitude, occupied, create, annihilate),
+            WeightedWord(reverse_sign * amplitude.conjugate(), occupied, annihilate, create))
 
 
 class FermionicTerm(BaseTerm):

@@ -7,6 +7,7 @@ from qhat.common.hermiticity import require_real_scalar
 from qhat.common.pauli_string import PauliString
 from qhat.common.terms.fermionic_term import (
     FermionicTerm, WeightedWord, validate_num_qubits, validate_orbitals)
+from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.spectral_data import SpectralData
 
 
@@ -96,3 +97,20 @@ class HermitianMonomialTerm(FermionicTerm):
     def __repr__(self) -> str:
         return (f"HermitianMonomialTerm({self._num_qubits}, {self.occupied}, "
                 f"{self.coefficient})")
+
+
+def monomial_term(num_qubits: int, occupied: Tuple[int, ...], coefficient):
+    """A tuple with the term for `coefficient * n_a n_b ...`, or an empty tuple if it is zero.
+
+    An empty `occupied` is the identity, so it gives `IdentityTerm(num_qubits, coefficient)`.
+    E.g. `monomial_term(4, (1,), 0.3)` is `(HermitianMonomialTerm(4, (1,), 0.3),)`,
+    `monomial_term(4, (), 0.3)` is `(IdentityTerm(4, 0.3),)` and a zero gives `()`.
+    """
+    num_qubits = validate_num_qubits(num_qubits)
+    occupied = validate_orbitals("occupied", occupied, num_qubits)
+    coefficient = require_real_scalar("coefficient of a monomial term", coefficient)
+    if coefficient == 0.0:
+        return ()
+    if not occupied:
+        return (IdentityTerm(num_qubits, coefficient),)
+    return (HermitianMonomialTerm(num_qubits, occupied, coefficient),)

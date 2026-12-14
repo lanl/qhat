@@ -1,6 +1,6 @@
-"""Tests for `FermionicTerm` and `HermitianMonomialTerm`.
+"""Tests for `FermionicTerm`, `HermitianMonomialTerm` and `HermitianBinomialTerm`.
 
-The contract tests in `test_terms.py` also run on `HermitianMonomialTerm`.  Expected matrices here
+The contract tests in `test_terms.py` also run on the concrete terms.  Expected matrices here
 are built independently, from Jordan-Wigner ladder operators written with `np.kron`.
 """
 
@@ -10,7 +10,9 @@ import pytest
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.fermionic_term import (
     FermionicTerm, WeightedWord, dense_matrix_from_words)
-from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
+from qhat.common.terms.hermitian_binomial_term import (
+    HermitianBinomialTerm, hermitian_binomial_term)
+from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm, monomial_term
 from qhat.common.terms.identity_term import IdentityTerm
 
 FILLED = np.diag([0.0, 1.0])   # n on one qubit: |1> is occupied
@@ -165,3 +167,170 @@ class TestDenseMatrixFromWords:
         # occupied and empty.
         words = (WeightedWord(1.0, (0,), (0,), (1,)),)
         np.testing.assert_allclose(dense_matrix_from_words(2, words), 0.0)
+
+
+def hop_matrix(width, g, create, annihilate, occupied=()):
+    """g T + conj(g) T^+ built from independent JW ladders, T = n_occupied a+_create a_annihilate
+    with the creators in increasing and the annihilators in decreasing label order."""
+    def product(creates, annihilates):
+        op = np.eye(2 ** width)
+        for p in occupied:
+            op = op @ number(width, p)
+        for p in creates:
+            op = op @ ladder(width, p, True)
+        for p in reversed(annihilates):
+            op = op @ ladder(width, p, False)
+        return op
+    forward = product(create, annihilate)
+    return g * forward + np.conj(g) * forward.conj().T
+
+
+class TestHermitianBinomialTerm:
+    def test_rank_key_and_words(self):
+        g = 0.8 - 1.9j
+        term = HermitianBinomialTerm(5, (0,), (2,), (1,), g)
+        assert isinstance(term, FermionicTerm) and 200 <= term.key_rank <= 299
+        assert term.key_rank not in (HermitianMonomialTerm.key_rank,)
+        assert term.operator_key() == (201, 5, (0,), (2,), (1,))
+        forward, reverse = term._weighted_words()
+        assert forward == WeightedWord(g, (1,), (0,), (2,))
+        assert reverse == WeightedWord(g.conjugate(), (1,), (2,), (0,))
+
+    def test_complex_nonadjacent_hop_with_spectator(self):
+        g = 0.8 - 1.9j
+        term = HermitianBinomialTerm(3, (0,), (2,), (1,), g)
+        np.testing.assert_allclose(
+            term.to_dense_matrix(), hop_matrix(3, g, (0,), (2,), (1,)), atol=1e-14)
+
+    def test_double_excitation_and_nonadjacent_signs(self):
+        g = -0.6 + 1.1j
+        term = HermitianBinomialTerm(5, (0, 3), (1, 4), (), g)
+        np.testing.assert_allclose(
+            term.to_dense_matrix(), hop_matrix(5, g, (0, 3), (1, 4)), atol=1e-14)
+        # The same hop with a spectator below, inside and above the active orbitals.
+        term = HermitianBinomialTerm(6, (1, 3), (2, 5), (0,), g)
+        np.testing.assert_allclose(
+            term.to_dense_matrix(), hop_matrix(6, g, (1, 3), (2, 5), (0,)), atol=1e-14)
+
+    def test_matrix_is_hermitian(self):
+        matrix = HermitianBinomialTerm(4, (0,), (3,), (1,), 0.3 + 0.7j).to_dense_matrix()
+        np.testing.assert_allclose(matrix, matrix.conj().T, atol=1e-14)
+
+    def test_spectral_data_matches_dense_spectrum(self):
+        term = HermitianBinomialTerm(4, (0,), (3,), (1,), 0.3 + 0.7j)
+        eigenvalues = np.linalg.eigvalsh(term.to_dense_matrix())
+        assert term.spectral_midpoint() == pytest.approx((eigenvalues.max() + eigenvalues.min()) / 2)
+        assert term.spectral_half_width() == pytest.approx(
+            (eigenvalues.max() - eigenvalues.min()) / 2)
+        assert term.spectral_norm() == pytest.approx(abs(0.3 + 0.7j))
+
+    def test_combining_complex_amplitudes(self):
+        a = HermitianBinomialTerm(4, (0,), (2,), (1,), 1 + 1j)
+        b = HermitianBinomialTerm(4, (0,), (2,), (1,), 1 - 1j)
+        combined = a.combine_with(b)
+        assert combined == HermitianBinomialTerm(4, (0,), (2,), (1,), 2.0)
+        assert combined.spectral_norm() == pytest.approx(2.0)
+        assert combined._stored_spectral_data() == combined.compute_spectral_data()
+        np.testing.assert_allclose(
+            combined.to_dense_matrix(), a.to_dense_matrix() + b.to_dense_matrix(), atol=1e-14)
+
+    def test_amplitudes_with_different_phases_are_like_terms(self):
+        a = HermitianBinomialTerm(4, (0,), (2,), (), 0.5j)
+        b = HermitianBinomialTerm(4, (0,), (2,), (), 0.7)
+        assert a.operator_key() == b.operator_key() and a != b
+        np.testing.assert_allclose(a.combine_with(b).to_dense_matrix(),
+                                   a.to_dense_matrix() + b.to_dense_matrix(), atol=1e-14)
+
+    def test_exact_cancellation_gives_zero_identity(self):
+        a = HermitianBinomialTerm(4, (0,), (2,), (), 0.3 - 0.4j)
+        result = a.combine_with(HermitianBinomialTerm(4, (0,), (2,), (), -0.3 + 0.4j))
+        assert result == IdentityTerm(4, 0.0)
+
+    def test_unlike_terms_do_not_combine(self):
+        a = HermitianBinomialTerm(4, (0,), (2,), (1,), 0.3)
+        for other in (HermitianBinomialTerm(4, (0,), (2,), (), 0.3),
+                      HermitianBinomialTerm(4, (0,), (3,), (1,), 0.3),
+                      HermitianBinomialTerm(5, (0,), (2,), (1,), 0.3),
+                      HermitianMonomialTerm(4, (1,), 0.3)):
+            with pytest.raises(ValueError, match="not like terms"):
+                a.combine_with(other)
+
+    @pytest.mark.parametrize("kwargs", [
+        dict(create=(), annihilate=(), occupied=()),
+        dict(create=(0,), annihilate=(1, 2), occupied=()),
+        dict(create=(0,), annihilate=(0,), occupied=()),
+        dict(create=(0, 1), annihilate=(1, 2), occupied=()),
+        dict(create=(0,), annihilate=(2,), occupied=(2,)),
+        dict(create=(2,), annihilate=(0,), occupied=()),   # non-canonical orientation
+        dict(create=(1, 0), annihilate=(2, 3), occupied=()),
+        dict(create=(0,), annihilate=(4,), occupied=()),
+        dict(create=(0,), annihilate=(2,), occupied=(), coefficient=0.0),
+        dict(create=(0,), annihilate=(2,), occupied=(), coefficient=float("nan")),
+        dict(create=(0,), annihilate=(2,), occupied=(), coefficient=complex(1, float("inf"))),
+    ])
+    def test_invalid_direct_input_raises_value_error(self, kwargs):
+        kwargs.setdefault("coefficient", 0.5 + 0.1j)
+        with pytest.raises(ValueError):
+            HermitianBinomialTerm(4, **kwargs)
+
+    def test_invalid_types_raise_type_error(self):
+        with pytest.raises(TypeError):
+            HermitianBinomialTerm(4, [0], (2,), (), 0.5)
+        with pytest.raises(TypeError):
+            HermitianBinomialTerm(4, (0,), (2,), (), "0.5")
+
+    def test_unsupported_operations_say_so(self):
+        term = HermitianBinomialTerm(3, (0,), (2,), (), 0.4)
+        with pytest.raises(NotImplementedError):
+            term.to_pauli_strings()
+        with pytest.raises(NotImplementedError):
+            term.generate_evolution_operator(0.3)
+        with pytest.raises(NotImplementedError):
+            term.sign_controlled()
+
+
+class TestHermitianBinomialFactory:
+    def test_both_orientations_give_the_same_operator(self):
+        g = 0.4 + 1.3j
+        (forward,) = hermitian_binomial_term(5, (0, 3), (1, 4), (2,), g)
+        (swapped,) = hermitian_binomial_term(5, (1, 4), (0, 3), (2,), np.conj(g))
+        assert forward == swapped == HermitianBinomialTerm(5, (0, 3), (1, 4), (2,), g)
+        np.testing.assert_allclose(
+            swapped.to_dense_matrix(), hop_matrix(5, g, (0, 3), (1, 4), (2,)), atol=1e-14)
+
+    def test_swapped_input_conjugates_the_amplitude(self):
+        g = 0.4 + 1.3j
+        # g a+_2 a_0 + conj(g) a+_0 a_2 is the canonical term with amplitude conj(g).
+        (term,) = hermitian_binomial_term(3, (2,), (0,), (), g)
+        assert term.create == (0,) and term.annihilate == (2,)
+        assert term.coefficient == np.conj(g)
+        np.testing.assert_allclose(
+            term.to_dense_matrix(), hop_matrix(3, g, (2,), (0,)), atol=1e-14)
+
+    def test_zero_amplitude_gives_nothing(self):
+        assert hermitian_binomial_term(3, (0,), (2,), (), 0) == ()
+        assert hermitian_binomial_term(3, (2,), (0,), (), 0j) == ()
+
+    def test_factory_still_validates(self):
+        with pytest.raises(ValueError):
+            hermitian_binomial_term(3, (0,), (0,), (), 0.5)
+        with pytest.raises(ValueError):
+            hermitian_binomial_term(3, (2,), (0,), (0,), 0.5)
+
+
+class TestMonomialFactory:
+    def test_nonempty_product_gives_monomial(self):
+        assert monomial_term(4, (0, 2), -0.37) == (HermitianMonomialTerm(4, (0, 2), -0.37),)
+
+    def test_empty_product_gives_identity_of_that_width(self):
+        assert monomial_term(4, (), -0.37) == (IdentityTerm(4, -0.37),)
+
+    def test_zero_gives_nothing(self):
+        assert monomial_term(4, (0, 2), 0.0) == ()
+        assert monomial_term(4, (), 0.0) == ()
+
+    def test_validation(self):
+        with pytest.raises(ValueError):
+            monomial_term(4, (2, 0), 0.5)
+        with pytest.raises(ValueError):
+            monomial_term(4, (0,), 0.5 + 0.5j)
