@@ -27,6 +27,7 @@ from qhat.common.terms.anti_hermitian_binomial_term import AntiHermitianBinomial
 from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
 from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.sign_controlled_fermionic_term import SignControlledFermionicTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 from .term_helpers import FakeNonHermitianTerm
 
@@ -68,6 +69,16 @@ TERM_EXAMPLES = {
         AntiHermitianBinomialTerm(4, (0,), (2,), (), 0.8 - 0.6j, **kw),
         AntiHermitianBinomialTerm(5, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
     ],
+    SignControlledFermionicTerm: lambda **kw: [
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), -1.3), **kw),
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), 1.3), **kw),   # cancels
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), 0.45), **kw),
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), 0.45), 2, **kw),
+        SignControlledFermionicTerm(
+            HermitianBinomialTerm(4, (0,), (2,), (1,), 0.8 - 0.6j), **kw),
+        SignControlledFermionicTerm(
+            HermitianBinomialTerm(4, (0,), (2,), (1,), 0.3 + 0.2j), **kw),
+    ],
     # Test-only, so that the contract's checks for non-Hermitian terms run.
     FakeNonHermitianTerm: lambda **kw: [
         FakeNonHermitianTerm("XZI", 0.5j, **kw),
@@ -80,10 +91,10 @@ TERM_EXAMPLES = {
 # Classes whose methods are not implemented yet.  Their contract tests check that the method raises
 # NotImplementedError instead.  Remove a class once it supports the method.  The Pauli bridge is
 # unsupported for every native term (the plan's decision 3).
-NO_PAULI_BRIDGE = (HermitianMonomialTerm, HermitianBinomialTerm)
+NO_PAULI_BRIDGE = (HermitianMonomialTerm, HermitianBinomialTerm, SignControlledFermionicTerm)
 NO_EVOLUTION_YET = ()
-NO_SIGN_CONTROL_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
-NO_CONTROLLED_EVOLUTION_YET = (HermitianMonomialTerm, HermitianBinomialTerm)
+NO_SIGN_CONTROL_YET = ()
+NO_CONTROLLED_EVOLUTION_YET = ()
 
 
 def _expect_unimplemented(term, call, exempt):

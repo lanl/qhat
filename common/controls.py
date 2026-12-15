@@ -31,7 +31,7 @@ Without controls it is ignored.
 
 import numbers
 from collections import Counter
-from typing import TYPE_CHECKING, Dict, Iterable, List, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, Iterable, List, Sequence, Set, Tuple
 
 import attrs
 import numpy as np
@@ -97,6 +97,20 @@ def validate_omit_control_phase(
         raise ValueError(f"{owner} omit_control_phase needs one control and "
                          f"controlled_rotation_method 'ancilla', got ctrl_values={ctrl_values} "
                          f"and {controlled_rotation_method!r}.")
+
+
+def reject_rotation_ancilla(owner: str, ctrl_values: Tuple[int, ...],
+                            controlled_rotation_method: str):
+    """Raise ValueError if a controlled bloq is asked for the "ancilla" rotation method.
+
+    For bloqs whose rotation already has several controls of its own (the fermionic term
+    circuits), so the single-control AND trick does not apply and the bloq leaves no phase on the
+    control for a parent to merge. Without controls the method is ignored, as everywhere.
+    """
+    if ctrl_values and controlled_rotation_method == "ancilla":
+        raise ValueError(
+            f"{owner} does not support controlled_rotation_method 'ancilla' (its rotation is "
+            "already multi-controlled, and it leaves no phase on the control); use 'textbook'.")
 
 
 def uses_rotation_ancilla(ctrl_values: Tuple[int, ...], controlled_rotation_method: str) -> bool:
@@ -514,6 +528,35 @@ def and_ancilla_rz_t_complexity(ctrl_value: int) -> TComplexity:
     """
     ladder = And(ctrl_value, 1)
     return t_complexity(ladder) + t_complexity(ladder.adjoint()) + TComplexity(rotations=1)
+
+
+def validate_num_sign_controls(owner: str, num_sign_controls) -> int:
+    """Return `num_sign_controls` as an int; raise unless it is a non-negative integer."""
+    if (isinstance(num_sign_controls, bool) or not isinstance(num_sign_controls, numbers.Integral)
+            or num_sign_controls < 0):
+        raise ValueError(f"{owner} num_sign_controls must be a non-negative integer, "
+                         f"got {num_sign_controls!r}.")
+    return int(num_sign_controls)
+
+
+def sign_controlled_matrix(evolution: Callable[[float], np.ndarray],
+                           num_sign_controls: int) -> np.ndarray:
+    """The matrix of exp(-i tau (-1)^k Z_0 ... Z_{k-1} (x) H), with the k sign qubits first.
+
+    `evolution(s)` must return exp(-i s tau H). On sign-qubit state b the generator is
+    (-1)^(k + |b|) H, where |b| counts the qubits in |1>, so the result is block diagonal with
+    blocks `evolution((-1)^(k + |b|))`. k = 0 is `evolution(1)`; k = 1 is [[V^dagger, 0], [0, V]],
+    with V = `evolution(1)` (the sign-controlled V of `BaseTerm.sign_controlled`).
+    """
+    if num_sign_controls == 0:
+        return evolution(1.0)
+    blocks = {sign: evolution(sign) for sign in (1.0, -1.0)}
+    dim = blocks[1.0].shape[0]
+    result = np.zeros((dim * 2 ** num_sign_controls,) * 2, dtype=complex)
+    for branch in range(2 ** num_sign_controls):
+        sign = (-1.0) ** (num_sign_controls + bin(branch).count("1"))
+        result[branch * dim:(branch + 1) * dim, branch * dim:(branch + 1) * dim] = blocks[sign]
+    return result
 
 
 def controlled_matrix(unitary: np.ndarray, ctrl_values: Tuple[int, ...]) -> np.ndarray:

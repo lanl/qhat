@@ -9,6 +9,7 @@ from qhat.common.pauli_string import PauliString
 from qhat.common.terms.fermionic_term import (
     FermionicTerm, WeightedWord, validate_num_qubits, validate_orbitals)
 from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.sign_controlled_fermionic_term import SignControlledFermionicTerm
 from qhat.common.terms.spectral_data import SpectralData
 
 
@@ -82,18 +83,23 @@ class HermitianMonomialTerm(FermionicTerm):
         controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD,
         omit_control_phase: bool = False,
     ):
-        # The lowering options only matter under controls (as for `PauliStringEvolution`).
-        if ctrl_values or omit_control_phase:
-            raise NotImplementedError(
-                "Controlled evolution of fermionic terms is not implemented yet.")
+        controls.validate_omit_control_phase(
+            type(self).__name__, omit_control_phase, tuple(ctrl_values), controlled_rotation_method)
+        return self._evolution_bloq(
+            t, hbar, is_adjoint=is_adjoint, ctrl_values=ctrl_values,
+            multi_control_method=multi_control_method,
+            controlled_rotation_method=controlled_rotation_method)
+
+    def _evolution_bloq(self, t, hbar, *, num_sign_controls=0, **options):
+        """The `DensityPhaseEvolution` of this term; `SignControlledFermionicTerm` passes
+        `num_sign_controls`.  `options` are the bloq's adjoint and control fields."""
         return DensityPhaseEvolution(
-            self._num_qubits, self.occupied, self.coefficient, t, hbar, is_adjoint=is_adjoint)
+            self._num_qubits, self.occupied, self.coefficient, t, hbar, num_sign_controls=num_sign_controls, **options)
 
-    # Sign control and the Pauli bridge are not implemented for native terms yet (the QPE
-    # conventions come in a later row; the bridge stays unsupported, see the plan's decision 3).
     def sign_controlled(self):
-        raise NotImplementedError("Sign-controlled fermionic terms are not implemented yet.")
+        return SignControlledFermionicTerm(self)
 
+    # The Pauli bridge stays unsupported for native terms (the plan's decision 3).
     def to_pauli_strings(self) -> dict[PauliString, float]:
         raise NotImplementedError("Fermionic terms do not support conversion to Pauli strings.")
 

@@ -136,14 +136,9 @@ class TestHermitianMonomialTerm:
         assert term == HermitianMonomialTerm(4, (1, 3), 0.4)
         assert all(type(p) is int for p in term.occupied)
 
-    def test_unsupported_operations_say_so(self):
-        term = HermitianMonomialTerm(3, (0,), 0.4)
+    def test_pauli_bridge_is_unsupported(self):
         with pytest.raises(NotImplementedError):
-            term.to_pauli_strings()
-        with pytest.raises(NotImplementedError):
-            term.generate_evolution_operator(0.3, ctrl_values=(1,))
-        with pytest.raises(NotImplementedError):
-            term.sign_controlled()
+            HermitianMonomialTerm(3, (0,), 0.4).to_pauli_strings()
 
 
 class TestDenseMatrixFromWords:
@@ -281,14 +276,9 @@ class TestHermitianBinomialTerm:
         with pytest.raises(TypeError):
             HermitianBinomialTerm(4, (0,), (2,), (), "0.5")
 
-    def test_unsupported_operations_say_so(self):
-        term = HermitianBinomialTerm(3, (0,), (2,), (), 0.4)
+    def test_pauli_bridge_is_unsupported(self):
         with pytest.raises(NotImplementedError):
-            term.to_pauli_strings()
-        with pytest.raises(NotImplementedError):
-            term.generate_evolution_operator(0.3, ctrl_values=(1,))
-        with pytest.raises(NotImplementedError):
-            term.sign_controlled()
+            HermitianBinomialTerm(3, (0,), (2,), (), 0.4).to_pauli_strings()
 
 
 class TestHermitianBinomialFactory:

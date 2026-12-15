@@ -149,7 +149,15 @@ class TestTermEvolution:
         registers = {register.name: register for register in bloq.signature}
         assert set(registers) == {"q"} and registers["q"].total_bits() == 6
 
-    @pytest.mark.parametrize("kwargs", [dict(ctrl_values=(1,)), dict(omit_control_phase=True)])
-    def test_controls_are_not_implemented_yet(self, kwargs):
-        with pytest.raises(NotImplementedError):
-            HermitianMonomialTerm(3, (0,), 0.7).generate_evolution_operator(0.3, **kwargs)
+    def test_controls_reach_the_bloq(self):
+        term = HermitianMonomialTerm(3, (0,), 0.7)
+        bloq = term.generate_evolution_operator(
+            0.3, ctrl_values=(0, 1), multi_control_method="direct")
+        assert bloq == DensityPhaseEvolution(
+            3, (0,), 0.7, 0.3, ctrl_values=(0, 1), multi_control_method="direct")
+
+    def test_omitting_the_control_phase_is_rejected(self):
+        # It needs the "ancilla" rotation method, which the native circuits do not support.
+        with pytest.raises(ValueError, match="omit_control_phase"):
+            HermitianMonomialTerm(3, (0,), 0.7).generate_evolution_operator(
+                0.3, omit_control_phase=True)
