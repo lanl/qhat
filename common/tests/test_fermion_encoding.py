@@ -88,8 +88,11 @@ HERMITIAN_TERMS = [term for term in TERMS if term.is_hermitian()]
 
 
 def evolution(matrix, time=TIME, adjoint=False):
+    """expm(-+i time / hbar * matrix), leaving `matrix` untouched.  `np.multiply` instead of `*`:
+    numpy 1.26 on Python 3.14 (GitHub CI) can treat an argument of 256 KiB or more as a
+    temporary and write `scalar * matrix` into it, which corrupted the oracle of a second call."""
     sign = 1.0 if adjoint else -1.0
-    return expm(sign * 1j * time / HBAR * matrix)
+    return expm(np.multiply(sign * 1j * time / HBAR, matrix))
 
 
 # -------------------------------------------------------------------------------------------------
@@ -283,9 +286,9 @@ class TestCircuit:
             generator = -np.kron(z, generator)
         np.testing.assert_allclose(signed.to_dense_matrix(), generator, atol=1e-12)
         bloq = signed.generate_evolution_operator(TIME, HBAR)
-        np.testing.assert_allclose(bloq.tensor_contract(), evolution(generator), atol=1e-10)
-        np.testing.assert_allclose(bloq.decompose_bloq().tensor_contract(), evolution(generator),
-                                   atol=1e-10)
+        expected = evolution(generator)
+        np.testing.assert_allclose(bloq.tensor_contract(), expected, atol=1e-10)
+        np.testing.assert_allclose(bloq.decompose_bloq().tensor_contract(), expected, atol=1e-10)
 
 
 def test_wrapper_is_not_applied_to_the_wrong_register():
