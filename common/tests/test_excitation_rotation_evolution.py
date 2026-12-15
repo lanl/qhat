@@ -17,7 +17,7 @@ from qualtran.resource_counting import QubitCount, get_cost_value
 
 from qhat.common.terms.excitation_rotation_evolution import ExcitationRotationEvolution
 from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
-from qhat.common.tests.test_fermion_words import written_product_matrix
+from .test_fermion_words import written_product_matrix
 
 # (num_qubits, create, annihilate, occupied): nearest-neighbor and nonadjacent hops, a hop
 # past a free spectator (both spectator parities), a filled spectator inside, a hop to a lower

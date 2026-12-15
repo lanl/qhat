@@ -14,7 +14,7 @@ import pytest
 
 from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
 from qhat.common.terms.jordan_wigner_transfer import JordanWignerTransfer, jordan_wigner_transfer
-from qhat.common.tests.test_fermion_words import written_product_matrix
+from .test_fermion_words import written_product_matrix
 
 
 def basis_states(num_qubits):

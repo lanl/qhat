@@ -13,8 +13,8 @@ from qhat.common.terms.fermion_expression import (
     FermionExpression, as_expression, commutator, nested_commutator, norm_bound)
 from qhat.common.terms.fermion_words import PackedWord, norm_bound_words
 from qhat.common.terms.identity_term import IdentityTerm
-from qhat.common.tests.test_fermion_expression import TERMS, WIDTH, anti, G, H, herm, mono
-from qhat.common.tests.test_fermion_words import expression_matrix
+from .test_fermion_expression import TERMS, WIDTH, anti, G, H, herm, mono
+from .test_fermion_words import expression_matrix
 
 HOP = PackedWord(0b001, 0b010, 0, 0)       # a+_0 a_1
 REVERSE_HOP = PackedWord(0b010, 0b001, 0, 0)   # a+_1 a_0
