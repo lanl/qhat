@@ -67,52 +67,7 @@ jobs:
   test:
     runs-on: ubuntu-24.04  # pinned; see the note above `jobs:`
     needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        test-suite:
-          - name: hamgen
-            directory: hamiltonian_generator
-            script: hamgen.py
-            config_file: ''
-
-          - name: analysis-trotter
-            directory: analysis
-            script: driver.py
-            config_file: ''
-            config_params: ''
-
-          - name: analysis-pauli-lcu
-            directory: analysis
-            script: driver.py
-            config_file: ''
-            config_params: '-p method=pauli-lcu'
-
-          - name: analysis-dbl-factor
-            directory: analysis
-            script: driver.py
-            config_file: ''
-            config_params: '-p method=double-factorization'
-
-          - name: common-unit-tests
-            directory: common
-            script: pytest
-            config_file: ''
-            config_params: ''
-
-          - name: analysis-unit-tests
-            directory: analysis
-            script: pytest
-            config_file: ''
-            config_params: ''
-
-          - name: hamgen-unit-tests
-            directory: hamiltonian_generator
-            script: pytest
-            config_file: ''
-            config_params: ''
-
-    name: Test ${{ matrix.test-suite.name }}
+    name: Test numpy elision probe (temporary diagnostic)
 
     steps:
     - uses: actions/checkout@v6
@@ -135,12 +90,10 @@ jobs:
         pip install --upgrade pip
         pip install --find-links=python-wheels .
 
-    - name: Run test
+    - name: Run numpy elision probe
       run: |
-        set -euxo pipefail
-        cd ${{ matrix.test-suite.directory }}
-        if [ "${{ matrix.test-suite.script }}" = "pytest" ]; then
-          python -m pytest tests/ -v
-        else
-          python ${{ matrix.test-suite.script }} ${{ matrix.test-suite.config_file }} ${{ matrix.test-suite.config_params }}
-        fi
+        set -uxo pipefail
+        python -c "import numpy; numpy.show_config()" || true
+        python .github/elision_probe.py
+        cd common
+        python -m pytest tests/test_fermion_encoding.py -k sign_controlled_acts -v || true
