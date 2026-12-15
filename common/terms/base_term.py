@@ -14,6 +14,10 @@ from qhat.common.terms.spectral_data import SpectralData
 # -- Table of non-test values in use:
 #    0: identity (identity terms can be treated specially so they always sort first)
 #    10: single Pauli strings
+#    100: first-quantized one-body potential terms
+#    110: first-quantized two-body potential terms
+#    120: first-quantized three-body potential terms
+#    200: first-quantized kinetic terms
 
 class BaseTerm(ABC):
     """The abstract base class that defines the generic interface for Hamiltonian terms.
@@ -285,4 +289,3 @@ class BaseTerm(ABC):
     @abstractmethod
     def __repr__(self) -> str:
         pass
-

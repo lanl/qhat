@@ -23,6 +23,12 @@ from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.first_quantized_terms import (
+    CoulombTerm,
+    DiscreteLaplacianKineticTerm,
+    FirstQuantizedGeometry,
+    OneBodySinePotential,
+)
 from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 from .term_helpers import FakeNonHermitianTerm
 
@@ -42,6 +48,22 @@ TERM_EXAMPLES = {
         IdentityTerm(3, 0.25, **kw),
         IdentityTerm(3, -0.7, **kw),
         IdentityTerm(2, 0.25, **kw),
+    ],
+    OneBodySinePotential: lambda **kw: [
+        OneBodySinePotential(0.5, FirstQuantizedGeometry((4,)), 1, 2, (0, 1), **kw),
+        OneBodySinePotential(-0.25, FirstQuantizedGeometry((4,)), 1, 2, (0, 1), **kw),
+        OneBodySinePotential(0.5, FirstQuantizedGeometry((2,)), 1, 1, (0,), **kw),
+    ],
+    CoulombTerm: lambda **kw: [
+        CoulombTerm(0.5, FirstQuantizedGeometry((2,)), 2, 2, (0, 1), **kw),
+        CoulombTerm(-0.25, FirstQuantizedGeometry((2,)), 2, 2, (0, 1),
+                    on_site=0.5, **kw),
+        CoulombTerm(0.5, FirstQuantizedGeometry((4,)), 2, 4, range(4), **kw),
+    ],
+    DiscreteLaplacianKineticTerm: lambda **kw: [
+        DiscreteLaplacianKineticTerm(0.5, FirstQuantizedGeometry((2,)), 1, 1, (0,), **kw),
+        DiscreteLaplacianKineticTerm(-0.25, FirstQuantizedGeometry((2,)), 1, 1, (0,), **kw),
+        DiscreteLaplacianKineticTerm(0.5, FirstQuantizedGeometry((4,)), 1, 2, (0, 1), **kw),
     ],
     # Test-only, so that the contract's checks for non-Hermitian terms run.
     FakeNonHermitianTerm: lambda **kw: [

@@ -1,5 +1,7 @@
 __pycache__
 .ipynb_checkpoints
+.python-version
+uv.lock
 qhat.egg-info
 *.toml
 *.log
