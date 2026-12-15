@@ -4,6 +4,7 @@ import attrs
 
 from qhat.common import controls
 from qhat.common.pauli_string import PauliString
+from qhat.common.terms.fermion_encoding import JW, FermionEncoding, as_encoding
 from qhat.common.terms.fermionic_term import (
     FermionicTerm, WeightedWord, orient_transfer, transfer_words, validate_amplitude,
     validate_num_qubits, validate_transfer)
@@ -35,17 +36,20 @@ class AntiHermitianBinomialTerm(FermionicTerm):
     occupied: Tuple[int, ...]
     coefficient: complex
     _spectral_data: Optional[SpectralData] = attrs.field(default=None, eq=False, repr=False)
+    encoding: FermionEncoding = JW
 
     def __init__(self, num_qubits: int, create: Tuple[int, ...], annihilate: Tuple[int, ...],
-                 occupied: Tuple[int, ...], coefficient, with_spectral_data: bool = True):
+                 occupied: Tuple[int, ...], coefficient, with_spectral_data: bool = True,
+                 encoding=JW):
         """`coefficient` is the amplitude g.  `with_spectral_data=False` skips computing the
         spectral data at construction (it is then computed on demand); it does not affect
-        equality."""
+        equality.  `encoding` is "JW", "BK", a `FermionEncoding` or a mapping function."""
         num_qubits = validate_num_qubits(num_qubits)
         create, annihilate, occupied = validate_transfer(num_qubits, create, annihilate, occupied)
         coefficient = validate_amplitude("coefficient of a binomial term", coefficient)
         spectral_data = self._compute_spectral_data(coefficient) if with_spectral_data else None
-        self.__attrs_init__(num_qubits, create, annihilate, occupied, coefficient, spectral_data)
+        self.__attrs_init__(num_qubits, create, annihilate, occupied, coefficient, spectral_data,
+                             as_encoding(encoding))
 
     @staticmethod
     def _compute_spectral_data(coefficient: complex) -> SpectralData:
@@ -63,7 +67,8 @@ class AntiHermitianBinomialTerm(FermionicTerm):
 
     def _with_coefficient(self, coefficient):
         return AntiHermitianBinomialTerm(
-            self._num_qubits, self.create, self.annihilate, self.occupied, coefficient)
+            self._num_qubits, self.create, self.annihilate, self.occupied, coefficient,
+            encoding=self.encoding)
 
     def is_hermitian(self) -> bool:
         return False
@@ -95,13 +100,14 @@ class AntiHermitianBinomialTerm(FermionicTerm):
                 f" occupied {self.occupied}")
 
     def __repr__(self) -> str:
+        encoding = "" if self.encoding == JW else f", encoding={self.encoding.name!r}"
         return (f"AntiHermitianBinomialTerm({self._num_qubits}, {self.create}, "
-                f"{self.annihilate}, {self.occupied}, {self.coefficient})")
+                f"{self.annihilate}, {self.occupied}, {self.coefficient}{encoding})")
 
 
 def anti_hermitian_binomial_term(num_qubits: int, create: Tuple[int, ...],
                                  annihilate: Tuple[int, ...], occupied: Tuple[int, ...],
-                                 coefficient):
+                                 coefficient, encoding=JW):
     """A tuple with the term for `g n_occupied a+_create a_annihilate - conj(g) (the reverse)`,
     or an empty tuple if g = 0 (an empty contribution to a sum).
 
@@ -117,4 +123,4 @@ def anti_hermitian_binomial_term(num_qubits: int, create: Tuple[int, ...],
         return ()
     if swapped:
         coefficient = -coefficient.conjugate()
-    return (AntiHermitianBinomialTerm(num_qubits, create, annihilate, occupied, coefficient),)
+    return (AntiHermitianBinomialTerm(num_qubits, create, annihilate, occupied, coefficient, encoding=encoding),)

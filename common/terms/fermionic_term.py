@@ -5,6 +5,8 @@ from typing import NamedTuple, Tuple
 import numpy as np
 
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.encoded_evolution import EncodedEvolution
+from qhat.common.terms.fermion_encoding import JW
 from qhat.common.terms.fermion_expression import FermionExpression
 from qhat.common.terms.fermion_words import pack_weighted_words
 from qhat.common.terms.identity_term import IdentityTerm
@@ -114,8 +116,10 @@ class FermionicTerm(BaseTerm):
     (`_weighted_words`).  This base then provides `num_qubits`, `combine_with`,
     `to_fermion_expression` and `to_dense_matrix` once.
 
-    The dense matrix uses the occupation basis: orbital p is qubit p, and qubit 0 is the leftmost
-    tensor factor (the same as Jordan-Wigner).  Other encodings are not implemented yet.
+    A subclass also stores `encoding` (a `FermionEncoding`, JW unless set).  The words are always
+    on occupation numbers.  The dense matrix and the evolution circuit are in the encoding: orbital
+    p is qubit p for JW, and qubit 0 is the leftmost tensor factor.  BK has both; a custom mapping
+    raises NotImplementedError naming the operation.  Like terms must share the encoding.
     """
 
     term_families = frozenset({"fermionic", "second_quantization"})
@@ -140,6 +144,9 @@ class FermionicTerm(BaseTerm):
     def combine_with(self, other):
         if other.operator_key() != self.operator_key():
             raise ValueError(f"{self!r} and {other!r} are not like terms.")
+        if other.encoding != self.encoding:
+            raise ValueError(f"{self!r} and {other!r} use different fermion encodings "
+                             f"({self.encoding} and {other.encoding}).")
         total = self.coefficient + other.coefficient
         if total == 0:
             # An exactly cancelled sum is zero, which no fermionic term can hold.
@@ -152,7 +159,22 @@ class FermionicTerm(BaseTerm):
         return FermionExpression(self._num_qubits, pack_weighted_words(self._weighted_words()))
 
     def to_dense_matrix(self):
-        return dense_matrix_from_words(self._num_qubits, self._weighted_words())
+        """The matrix in this term's encoding.  E.g. BK on 2 orbitals swaps rows and columns 2
+        and 3 of the occupation-basis matrix."""
+        matrix = dense_matrix_from_words(self._num_qubits, self._weighted_words())
+        if self.encoding == JW:
+            return matrix
+        image = self.encoding.basis_permutation(self._num_qubits, "a dense matrix")
+        encoded = np.zeros_like(matrix)
+        encoded[np.ix_(image, image)] = matrix
+        return encoded
+
+    def _in_encoding(self, bloq):
+        """The occupation-basis evolution `bloq` as a circuit in this term's encoding: `bloq`
+        itself for JW, `EncodedEvolution` otherwise (a custom mapping raises NotImplementedError)."""
+        if self.encoding == JW:
+            return bloq
+        return EncodedEvolution(bloq, self.encoding)
 
 
 def dense_matrix_from_words(num_qubits: int, words) -> np.ndarray:

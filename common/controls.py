@@ -31,7 +31,7 @@ Without controls it is ignored.
 
 import numbers
 from collections import Counter
-from typing import TYPE_CHECKING, Callable, Dict, Iterable, List, Sequence, Set, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import attrs
 import numpy as np
@@ -170,14 +170,18 @@ def ctrl_registers(ctrl_values: Tuple[int, ...]) -> List[Register]:
     return [Register('ctrl', QBit(), shape=(len(ctrl_values),), side=Side.THRU)]
 
 
-def get_ctrl_system(bloq: Bloq, ctrl_spec: 'CtrlSpec | None') -> Tuple[Bloq, 'AddControlledT']:
+def get_ctrl_system(bloq: Bloq, ctrl_spec: 'CtrlSpec | None',
+                    controlled: Optional[Bloq] = None) -> Tuple[Bloq, 'AddControlledT']:
     """`Bloq.get_ctrl_system` for a bloq with a `ctrl_values` field and a `ctrl` register.
 
     Returns the same kind of bloq with the new control value prepended, and an adder that wires
-    the new control soquet into `ctrl[0]`.
+    the new control soquet into `ctrl[0]`.  A bloq that holds another bloq (and so has no
+    `ctrl_values` field) passes its already controlled version as `controlled`; the spec is
+    still validated.
     """
     value = ctrl_value_from_spec(ctrl_spec)
-    controlled = attrs.evolve(bloq, ctrl_values=(value,) + bloq.ctrl_values)
+    if controlled is None:
+        controlled = attrs.evolve(bloq, ctrl_values=(value,) + bloq.ctrl_values)
     reg_names = [reg.name for reg in bloq.signature]
 
     def add_controlled(
