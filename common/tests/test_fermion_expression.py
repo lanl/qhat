@@ -15,7 +15,7 @@ from qhat.common.terms.fermion_words import PackedWord, bracket_words
 from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
 from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
-from qhat.common.tests.test_fermion_words import (
+from .test_fermion_words import (
     expression_matrix, written_product_matrix)
 
 WIDTH = 4
