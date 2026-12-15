@@ -221,6 +221,29 @@ hamiltonian.load_second_quantization("file.npz",
 hamiltonian.load_second_quantization("data.h5")
 ```
 
+#### Native fermionic terms
+
+With `term_family="fermionic"`, a pure-fermion Hamiltonian is kept as native fermionic terms
+instead of Pauli strings.  The Trotter error coefficients are then computed exactly from the terms'
+commutators, without a Pauli conversion.  See `term_family` above for the option itself.
+
+- **Identity**: A nonzero constant in the tensor file (`"constant"` or `"ecore"`) becomes one
+  identity term, placed first.  It is not part of the fermionic family, so it can accompany the
+  native terms, and it shifts the energy interval by the constant.
+- **Energy interval**: `compute_spectrum_bounds()` builds the interval from each native term's
+  spectral data, so it does not depend on the encoding.  The interval sets the energy window and
+  so the evolution time, which the Trotter step count depends on.
+- **Error coefficients**: Native terms ignore `error_coeff_mode`, `error_coeff_auto_exact` and
+  `error_coeff_time_limit`, and the log says so.  The second-order step count depends on the term
+  order, which `ordering_method` sets in `encode_ramped_trotter`.
+- **Matrices and circuits**: `fermion_to_qubit_transform` selects the encoding, "JW" or "BK".  Both
+  give the same spectrum with different matrices.  The matrix output and the Trotter circuit use
+  that encoding.  The Be-H example uses 6 qubits.  A custom callable mapping works for the algebra,
+  bounds and step selection, but it has no matrix or circuit: building either raises
+  `NotImplementedError` naming the mapping.
+- **qDRIFT**: `encode_qdrift()` needs Pauli strings and raises `NotImplementedError` for native
+  terms.
+
 ### Encoding as a Unitary
 
 Currently all of our applications involve encoding the Hamiltonian ($\hat{H}$) as a time-evolution
@@ -591,6 +614,16 @@ The basic `config.py` file presents a simple configuration for generating resour
 loads data from the tensors file in the `examples` directory and demonstrates switching between
 Trotterization-based and double-factorization-based analysis (showing that configuration files are
 Python scripts, not just key-value lists).
+
+### Native Fermionic Example: `fermionic_native.config`
+
+A short configuration that loads the Be-H tensors with `term_family="fermionic"`, encodes the
+evolution with native terms, and saves the exact Hamiltonian matrix.  It is the native counterpart
+of a Pauli run on the same tensors.  Run it from the `analysis` directory:
+
+```
+python3.11 -m qhat.analysis.driver examples/fermionic_native.config
+```
 
 ### Complete Options Reference: `all_analyses.config`
 
