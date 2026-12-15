@@ -195,14 +195,15 @@ def test_unknown_term_family_and_mapping_are_errors():
             constant, h1, h2, "XX", term_family="fermionic")
 
 
-@pytest.mark.parametrize("mapping", ["BK", bravyi_kitaev, jordan_wigner])
-def test_fermionic_family_rejects_mappings_other_than_jw(mapping):
-    """Native terms are Jordan-Wigner only for now, so another mapping, or any callable, must not
-    be dropped silently."""
+@pytest.mark.parametrize("mapping, name", [
+    ("JW", "JW"), ("BK", "BK"), (jordan_wigner, "JW"), (bravyi_kitaev, "BK")])
+def test_fermionic_family_stores_the_mapping_as_the_encoding(mapping, name):
+    """A user's mapping must reach every native term, not be dropped."""
     constant, h1, h2 = random_hermitian_tensors(3, 2)
-    with pytest.raises(ValueError, match="fermion_to_qubit_transform"):
-        Hamiltonian.from_fermionic_second_quantization(
-            constant, h1, h2, mapping, term_family="fermionic")
+    H = Hamiltonian.from_fermionic_second_quantization(
+        constant, h1, h2, mapping, term_family="fermionic")
+    native_terms = [t for t in H.terms() if not isinstance(t, IdentityTerm)]
+    assert native_terms and all(t.encoding.name == name for t in native_terms)
 
 
 def test_default_is_still_pauli():

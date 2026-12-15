@@ -29,6 +29,8 @@ from qhat.common.hermiticity import (
 )
 from qhat.common.MixedFermionBosonOperator import MixedFermionBosonOperator
 from qhat.common.terms.base_term import BaseTerm, shared_term_families
+from qhat.common.terms.fermion_encoding import as_encoding
+from qhat.common.terms.fermionic_term import FermionicTerm
 from qhat.common.terms.hermitian_binomial_term import hermitian_binomial_term
 from qhat.common.terms.hermitian_monomial_term import monomial_term
 from qhat.common.terms.identity_term import IdentityTerm
@@ -141,14 +143,15 @@ def _collect_directed_words(one_body, two_body):
         add(complex(two_body[p, q, r, s]), (int(p), int(q)), (int(r), int(s)))
     return collected
 
-def _fermionic_terms(constant, one_body, two_body, rtol=DEFAULT_RTOL):
+def _fermionic_terms(constant, one_body, two_body, rtol=DEFAULT_RTOL, encoding="JW"):
     """
     Native fermionic terms for validated tensors: the constant, then one term per direction pair.
 
     A transfer and its reverse must have conjugate weights (a Hermitian input), and one binomial
     with g = (forward + conj(backward)) / 2 stands for both.  A diagonal weight (a spectator
     product) must be real.  Both checks, and the dropping of a net weight of zero, use `rtol`
-    times the largest collected weight.  Raises ValueError naming the orbitals otherwise.
+    times the largest collected weight.  Raises ValueError naming the orbitals otherwise.  Every
+    term gets `encoding` ("JW", "BK" or a mapping function; see `FermionEncoding`).
     """
     num_qubits = one_body.shape[0]
     collected = _collect_directed_words(one_body, two_body)
@@ -162,7 +165,7 @@ def _fermionic_terms(constant, one_body, two_body, rtol=DEFAULT_RTOL):
                     f"Hamiltonian is not Hermitian.")
             weight = forward.real
             if abs(weight) > rtol * scale:
-                terms.extend(monomial_term(num_qubits, occupied, weight))
+                terms.extend(monomial_term(num_qubits, occupied, weight, encoding))
             continue
         if abs(backward - forward.conjugate()) > rtol * scale:
             raise ValueError(
@@ -172,7 +175,7 @@ def _fermionic_terms(constant, one_body, two_body, rtol=DEFAULT_RTOL):
         amplitude = (forward + backward.conjugate()) / 2
         if abs(amplitude) > rtol * scale:
             terms.extend(hermitian_binomial_term(
-                num_qubits, create, annihilate, occupied, amplitude))
+                num_qubits, create, annihilate, occupied, amplitude, encoding))
     return terms
 
 # -------------------------------------------------------------------------------------------------
@@ -183,6 +186,7 @@ def _combine_like_terms(terms, num_qubits):
 
     Raises TypeError if a term is not a `BaseTerm`, and ValueError if there are no terms, a term
     has the wrong number of qubits, the terms share no term family (`shared_term_families`),
+    the fermionic terms use more than one encoding,
     everything cancels, or only the identity remains.  Every term is checked before any are
     combined, even if two would later cancel.
 
@@ -210,6 +214,11 @@ def _combine_like_terms(terms, num_qubits):
                              f"{term.num_qubits()} qubits but should have {num_qubits}.")
     # All terms must share a family, even a term that later cancels
     shared_term_families(terms)
+    # The native terms of one register must share one encoding
+    encodings = {term.encoding for term in terms if isinstance(term, FermionicTerm)}
+    if len(encodings) > 1:
+        raise ValueError(f"Fermionic terms in one Hamiltonian must share a fermion encoding, "
+                         f"got {sorted(str(e) for e in encodings)}.")
     # Group like terms.  `groups` is a dict (insertion-ordered, so a group stays where its first
     # term was): operator key -> (combined term so far or None if it cancelled exactly, largest
     # spectral norm among its inputs).
@@ -409,9 +418,10 @@ class Hamiltonian:
         `term_family` is "pauli" (the default: map to Pauli strings with `fermion_mapping`) or
         "fermionic" (native terms: one `IdentityTerm` for the constant, then monomials and Hermitian
         binomials, in order of first appearance in the tensors).  Native terms use the
-        occupation basis, which is Jordan-Wigner, so "fermionic" requires `fermion_mapping` "JW";
-        any other mapping is an error until it is supported.  Either way the validated
-        InteractionOperator is kept as the core operator.
+        occupation basis; `fermion_mapping` ("JW", "BK" or a callable) becomes the terms'
+        `encoding`, which their matrices and circuits use (a callable has neither; see
+        `FermionEncoding`).  Either way the validated InteractionOperator is kept as the core
+        operator.
         """
         if term_family not in TERM_FAMILIES:
             raise ValueError(
@@ -421,16 +431,12 @@ class Hamiltonian:
             if isinstance(fermion_mapping, str) and fermion_mapping not in fermionic_mapping:
                 raise ValueError(f"Unknown fermion mapping {fermion_mapping!r}; "
                                  f"expected one of {tuple(fermionic_mapping)}.")
-            if fermion_mapping != "JW":
-                # TODO: accept BK (and custom mappings) once native terms store their encoding.
-                raise ValueError(
-                    f"term_family=\"fermionic\" supports only the \"JW\" fermion mapping "
-                    f"(fermion_to_qubit_transform) so far, got {fermion_mapping!r}.")
         elif isinstance(fermion_mapping, str):
             fermion_mapping = fermionic_mapping[fermion_mapping]
         operator = InteractionOperator(constant, one_body, two_body)
         if term_family == "fermionic":
-            terms = _fermionic_terms(constant, np.asarray(one_body), np.asarray(two_body))
+            terms = _fermionic_terms(constant, np.asarray(one_body), np.asarray(two_body),
+                                     encoding=as_encoding(fermion_mapping))
         else:
             terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
         return cls(terms, operator.n_qubits, core_operator=operator)
@@ -513,6 +519,9 @@ def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integ
                     f"and {H.num_qubits()} qubits.")
         if term_family == "pauli":
             logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+        else:
+            logger.info(f"Native fermionic terms use the {as_encoding(fermion_mapping)} "
+                        f"encoding for matrices and circuits.")
         return H
     else:
         # mixed fermion-boson case (currently no pure-boson case)

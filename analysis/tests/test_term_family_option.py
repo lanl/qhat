@@ -87,15 +87,20 @@ class TestConstruction:
         assert 'term family "fermionic"' in caplog.text
         assert "Mapped fermionic operators" not in caplog.text
 
-    def test_fermionic_with_bk_is_an_error_naming_both_options(self, tmp_path,
-                                                               pure_fermion_arrays):
+    def test_fermionic_with_bk_uses_the_bk_encoding(self, tmp_path, pure_fermion_arrays, caplog):
+        """The native matrix in BK equals the mapped Pauli Hamiltonian's, and the log says BK."""
         filename = tmp_path / "hamiltonian.npz"
         np.savez(filename, **pure_fermion_arrays)
         config = HamiltonianConfiguration()
         config.load_second_quantization(str(filename), fermion_to_qubit_transform="BK",
                                         term_family="fermionic")
-        with pytest.raises(ValueError, match='term_family="fermionic".*fermion_to_qubit_transform'):
-            load_numpy(config)
+        with caplog.at_level(logging.INFO, logger="qhat.analysis.hamiltonian"):
+            native = load_numpy(config)
+        config = HamiltonianConfiguration()
+        config.load_second_quantization(str(filename), fermion_to_qubit_transform="BK")
+        pauli = load_numpy(config)
+        assert np.allclose(native.to_dense_matrix(), pauli.to_dense_matrix(), atol=1e-12)
+        assert "BK encoding" in caplog.text
 
     def test_unknown_value_is_an_error_naming_the_option(self, tmp_path, pure_fermion_arrays):
         with pytest.raises(ValueError, match="term_family"):
