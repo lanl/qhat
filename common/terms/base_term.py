@@ -15,7 +15,7 @@ from qhat.common.terms.spectral_data import SpectralData
 #    0: identity (identity terms can be treated specially so they always sort first)
 #    10: single Pauli strings
 #    200-299: pure-fermionic second-quantization terms (200: Hermitian monomial, 201: Hermitian binomial,
-#         202: anti-Hermitian binomial)
+#         202: anti-Hermitian binomial, 210: sign-controlled form of a Hermitian fermionic term)
 
 def shared_term_families(terms: Iterable["BaseTerm"]) -> Optional[FrozenSet[str]]:
     """The families that every term belongs to, ignoring terms that belong to every family.
