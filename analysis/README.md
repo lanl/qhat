@@ -172,8 +172,7 @@ support the following inputs source:
     default) maps the tensors to Pauli strings with `fermion_to_qubit_transform`.  "fermionic"
     keeps native fermionic terms; their matrices and circuits use the encoding named by
     `fermion_to_qubit_transform` ("JW" or "BK"), and it is an error with fermion-boson input.  The
-    error bounds do not depend on the encoding.  The TOML output records this option only when you
-    set it; the log records the family that was used.
+    TOML output records this option only when you set it; the log records the family that was used.
   - `boson_to_qubit_transform`: Boson transformation method (default: "binary")
   - `max_bosons_per_state`: Maximum bosons per state (required for bosonic systems, default: None)
 
@@ -230,9 +229,13 @@ commutators, without a Pauli conversion.  See `term_family` above for the option
 - **Identity**: A nonzero constant in the tensor file (`"constant"` or `"ecore"`) becomes one
   identity term, placed first.  It is not part of the fermionic family, so it can accompany the
   native terms, and it shifts the energy interval by the constant.
-- **Energy interval**: `compute_spectrum_bounds()` builds the interval from each native term's
-  spectral data, so it does not depend on the encoding.  The interval sets the energy window and
-  so the evolution time, which the Trotter step count depends on.
+- **Energy interval**: `compute_spectrum_bounds()` first builds an interval from each native term's
+  spectral data.  It also maps the combined native Hamiltonian to Pauli strings in the selected
+  encoding, combines like Pauli strings, and builds a second interval.  It logs both and uses their
+  intersection, which is no wider than either.  The exact spectrum is independent of the encoding,
+  but this Pauli-string bound (and therefore the intersection) can differ between encodings.  The
+  interval sets the energy window and so the evolution time, which the Trotter step count depends
+  on.
 - **Error coefficients**: Native terms ignore `error_coeff_mode`, `error_coeff_auto_exact` and
   `error_coeff_time_limit`, and the log says so.  The second-order step count depends on the term
   order, which `ordering_method` sets in `encode_ramped_trotter`.
@@ -624,6 +627,27 @@ of a Pauli run on the same tensors.  Run it from the `analysis` directory:
 ```
 python3.11 -m qhat.analysis.driver examples/fermionic_native.config
 ```
+
+### Spectrum Bound Examples: `bounds_*.config`
+
+Three small native-fermionic runs that show how `compute_spectrum_bounds()` picks its interval from
+the native-term bound and the Pauli-string bound.  `examples/hamgen_bound_examples.py` writes their
+tensor files (with g = 5.3); each configuration's docstring gives the closed-form intervals.  The
+log's three "eigenenergy bounds" lines show both intervals and the intersection:
+
+- `bounds_native_tighter.config`: H = g n_0 n_1.  Native [0, g] (exact); Pauli [-g/2, g].
+- `bounds_pauli_tighter.config`: H = n_0 + n_1 - 2 n_0 n_1.  Native [-2, 2]; Pauli [0, 1] (exact).
+- `bounds_split.config`: the two above on separate orbitals.  Native [-2, g + 2]; Pauli
+  [-g/2, g + 1].  For g > 4 the lower bound is native and the upper bound is Pauli.
+
+Run from the analysis directory, for example:
+
+```
+python3.11 -m qhat.analysis.driver examples/bounds_split.config
+```
+
+Note that `.gitignore` excludes `*.npz`, so the three `examples/bounds_*.npz` files need
+`git add -f` (as the Be-H tensor file does), or can be regenerated with the script.
 
 ### Complete Options Reference: `all_analyses.config`
 
