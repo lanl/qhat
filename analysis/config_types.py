@@ -69,6 +69,7 @@ class HamiltonianConfiguration(ConfigurationBase):
         self.exact_energy_upper_bound = False
         self.integral_convention = None
         self.fermion_to_qubit_transform = None
+        self.term_family = None
         self.boson_to_qubit_transform = None
         self.max_bosons_per_state = None
     def _only_once(self):
@@ -80,7 +81,8 @@ class HamiltonianConfiguration(ConfigurationBase):
                                  integral_convention="openfermion",
                                  fermion_to_qubit_transform="JW",
                                  boson_to_qubit_transform="binary",
-                                 max_bosons_per_state=None):
+                                 max_bosons_per_state=None,
+                                 term_family=None):
         self._only_once()
         self.filename = filename
         # Auto-detect file format based on extension
@@ -98,6 +100,7 @@ class HamiltonianConfiguration(ConfigurationBase):
         self.fermion_to_qubit_transform = fermion_to_qubit_transform
         self.boson_to_qubit_transform = boson_to_qubit_transform
         self.max_bosons_per_state = max_bosons_per_state
+        self.term_family = term_family
     def load_pauli_strings(self, filename):
         self._only_once()
         self.source = "pauli"
@@ -113,6 +116,7 @@ class HamiltonianConfiguration(ConfigurationBase):
         table["source"] = self.source
         self.save_if_present(table, "filename")
         self.save_if_present(table, "fermion_to_qubit_transform")
+        self.save_if_present(table, "term_family")
         self.save_if_present(table, "boson_to_qubit_transform")
         self.save_if_present(table, "max_bosons_per_state")
         table["lower_bound"] = self.lower_bound

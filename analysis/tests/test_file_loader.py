@@ -15,6 +15,7 @@ class MockConfig:
     """Mock configuration object for testing."""
     def __init__(self):
         self.verbose = False
+        self.term_family = None
 
 
 def test_toy_fci_file():

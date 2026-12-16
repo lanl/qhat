@@ -25,6 +25,8 @@ from qhat.analysis.config_types import UnitaryConfiguration
 from qhat.analysis.ordering import fresh_ordering_seed, reorder_terms
 from qhat.analysis.utils import value
 from qhat.common.controls import DEFAULT_CONTROLLED_ROTATION_METHOD, DEFAULT_MULTI_CONTROL_METHOD
+from qhat.common.terms.base_term import shared_term_families
+from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.hermiticity import DEFAULT_RTOL, max_relative_imaginary, require_real_scalar
 
 logger = logging.getLogger(__name__)
@@ -300,57 +302,80 @@ def encode_ramped_trotter(
         # Using fast implementation for better performance (100-150x more samples per second)
         from qhat.analysis.trotter_coefficients_fast import trotter_error_estimator_fast
 
-        # Read error coefficient computation mode from config (with defaults for unset options)
-        error_coeff_mode = getattr(config_unitary, 'error_coeff_mode', 'monte_carlo')
-        error_coeff_auto_exact = getattr(config_unitary, 'error_coeff_auto_exact', False)
-        error_coeff_time_limit = getattr(config_unitary, 'error_coeff_time_limit', 60)
+        # The native fermionic family is bounded from the terms themselves; everything else goes
+        # through Pauli strings.  `shared_term_families` also rejects a mixture of families.
+        families = shared_term_families(ordered_terms)
+        native_terms = families is not None and "fermionic" in families
+        # Only first order needs no C2 (the double brackets are the expensive part).
+        first_order_only = requested_order is not None and requested_order.lower() == "first order"
 
-        # Validate user configuration
-        if error_coeff_mode not in ['monte_carlo', 'exact']:
-            logger.warning(f"Invalid error_coeff_mode='{error_coeff_mode}', using 'monte_carlo'")
-            error_coeff_mode = 'monte_carlo'
+        if native_terms:
+            # TODO: Monte Carlo sampling for native terms, and unifying this dispatch with the
+            #       Pauli estimator path (shared error-budget and step handling), are a future
+            #       task.  Until then the native evaluator is exact and ignores the
+            #       error_coeff_* options.
+            from qhat.analysis.fermionic_trotter_coefficients import (
+                fermionic_trotter_error_coefficients)
+            logger.info("-- Error coefficient computation: exact evaluation on the native "
+                        "fermionic terms")
+            logger.info("-- error_coeff_mode, error_coeff_auto_exact and error_coeff_time_limit "
+                        "do not apply to native fermionic terms and were not used")
+            c1, c2 = fermionic_trotter_error_coefficients(
+                [term for term in ordered_terms if not isinstance(term, IdentityTerm)],
+                second_order=not first_order_only)
+        else:
+            # Read error coefficient computation mode from config (with defaults for unset options)
+            error_coeff_mode = getattr(config_unitary, 'error_coeff_mode', 'monte_carlo')
+            error_coeff_auto_exact = getattr(config_unitary, 'error_coeff_auto_exact', False)
+            error_coeff_time_limit = getattr(config_unitary, 'error_coeff_time_limit', 60)
 
-        logger.info(f"-- Error coefficient computation mode: {error_coeff_mode}")
-        if error_coeff_mode == 'monte_carlo' and error_coeff_auto_exact:
-            logger.info(f"-- Auto-switch to exact coefficient computation: enabled")
-        logger.info(f"-- Error coefficient time limit: {error_coeff_time_limit}s")
+            # Validate user configuration
+            if error_coeff_mode not in ['monte_carlo', 'exact']:
+                logger.warning(f"Invalid error_coeff_mode='{error_coeff_mode}', using 'monte_carlo'")
+                error_coeff_mode = 'monte_carlo'
 
-        # Compute error coefficients with user-specified mode
-        # TODO: We need to think about if we should compute the commutators based on the actual
-        #       terms used, and how to make that performant.  There's the "every term is the same
-        #       kind" case (e.g., all second-quantization operators, although some are one-body and
-        #       some are two-body; or all energy operators, although on is diagonal and the other
-        #       is circulant) and there's also the general case (any and all types of operators may
-        #       show up in the same Hamiltonian).
-        #       -- Computing the error bound based on the terms actually used in the Hamiltonian is
-        #          probably the most correct thing to do.
-        #       -- If we stick with computing error bounds based on Pauli strings, is that
-        #          over-estimating the error, under-estimating the error, or unclear?
-        #       For now, we're collapsing down to Pauli strings to compute the coefficients.  This
-        #       is sufficient for the current state where the only type of term is single Pauli
-        #       strings.  Going forward, this will likely need to be improved.
-        # The identity commutes with everything, so it adds exactly 0 to the commutator sums but
-        # would still inflate N (the number of terms, hence pairs, triples and sampling).
-        # Trotterization applies it once outside the sequence, so leave it out here.
-        # TODO: Terms that are not Pauli strings but contain an identity component (a nonzero
-        #       spectral midpoint) are not factored out yet; they are still counted in full.
-        from openfermion import QubitOperator
-        # Same conversion as `Hamiltonian.to_pauli_strings` (equal strings from different terms
-        # are summed, at the position of their first appearance), but over the ordered terms.
-        ordered_pauli_strings = {}
-        for term in ordered_terms:
-            for pstr, coeff in term.to_pauli_strings().items():
-                ordered_pauli_strings[pstr] = ordered_pauli_strings.get(pstr, 0) + coeff
-        c1, c2 = trotter_error_estimator_fast(
-            list(QubitOperator(pstr.to_sparse(), coeff)
-                 for pstr, coeff in ordered_pauli_strings.items()
-                 if not pstr.is_identity()),
-            error_coeff_time_limit,
-            mode=error_coeff_mode,
-            auto_exact=error_coeff_auto_exact
-        )
+            logger.info(f"-- Error coefficient computation mode: {error_coeff_mode}")
+            if error_coeff_mode == 'monte_carlo' and error_coeff_auto_exact:
+                logger.info(f"-- Auto-switch to exact coefficient computation: enabled")
+            logger.info(f"-- Error coefficient time limit: {error_coeff_time_limit}s")
+
+            # Compute error coefficients with user-specified mode
+            # TODO: We need to think about if we should compute the commutators based on the actual
+            #       terms used, and how to make that performant.  There's the "every term is the same
+            #       kind" case (e.g., all second-quantization operators, although some are one-body and
+            #       some are two-body; or all energy operators, although on is diagonal and the other
+            #       is circulant) and there's also the general case (any and all types of operators may
+            #       show up in the same Hamiltonian).
+            #       -- Computing the error bound based on the terms actually used in the Hamiltonian is
+            #          probably the most correct thing to do.
+            #       -- If we stick with computing error bounds based on Pauli strings, is that
+            #          over-estimating the error, under-estimating the error, or unclear?
+            #       For now, we're collapsing down to Pauli strings to compute the coefficients.  This
+            #       is sufficient for the current state where the only type of term is single Pauli
+            #       strings.  Going forward, this will likely need to be improved.
+            # The identity commutes with everything, so it adds exactly 0 to the commutator sums but
+            # would still inflate N (the number of terms, hence pairs, triples and sampling).
+            # Trotterization applies it once outside the sequence, so leave it out here.
+            # TODO: Terms that are not Pauli strings but contain an identity component (a nonzero
+            #       spectral midpoint) are not factored out yet; they are still counted in full.
+            from openfermion import QubitOperator
+            # Same conversion as `Hamiltonian.to_pauli_strings` (equal strings from different terms
+            # are summed, at the position of their first appearance), but over the ordered terms.
+            ordered_pauli_strings = {}
+            for term in ordered_terms:
+                for pstr, coeff in term.to_pauli_strings().items():
+                    ordered_pauli_strings[pstr] = ordered_pauli_strings.get(pstr, 0) + coeff
+            c1, c2 = trotter_error_estimator_fast(
+                list(QubitOperator(pstr.to_sparse(), coeff)
+                     for pstr, coeff in ordered_pauli_strings.items()
+                     if not pstr.is_identity()),
+                error_coeff_time_limit,
+                mode=error_coeff_mode,
+                auto_exact=error_coeff_auto_exact
+            )
         c1 = require_real_scalar("Trotter error coefficient C1", c1)
-        c2 = require_real_scalar("Trotter error coefficient C2", c2)
+        if c2 is not None:     # None: native first order, where C2 was not computed
+            c2 = require_real_scalar("Trotter error coefficient C2", c2)
         logger.info(f"-- Trotter error coefficients: C1 = {c1}, C2 = {c2}")
         if config_unitary.energy_error is None:
             raise ValueError("Automatic Trotter step selection needs unitary.energy_error.")
@@ -362,7 +387,7 @@ def encode_ramped_trotter(
         # use energy_error here instead of eps_trotter, because these equations are derived in
         # terms of the absolute energy error rather than the fractional energy error
         s1 = tevol_hbar * c1 / energy_error
-        s2 = tevol_hbar * math.sqrt(c2 / energy_error)
+        s2 = None if c2 is None else tevol_hbar * math.sqrt(c2 / energy_error)
         logger.info(f"-- Trotter step count: s1 = {s1}, s2 = {s2}")
 
         # Cost factors: r1=1 (single ramp), r2=2 (forward+backward)

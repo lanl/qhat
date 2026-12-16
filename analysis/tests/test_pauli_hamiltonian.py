@@ -24,12 +24,26 @@ from qhat.analysis.hamiltonian import (
 )
 from qhat.common.hermiticity import DEFAULT_RTOL
 from qhat.common.pauli_string import PauliString
+from qhat.common.terms.anti_hermitian_binomial_term import AntiHermitianBinomialTerm
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
+from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
 from qhat.common.trotter_flattened import Trotterization
 
 from .term_helpers import FakeNonHermitianTerm, FakeNumberTerm
+
+
+class CancellingTerm(FakeNumberTerm):
+    """A `FakeNumberTerm` whose exact cancellation gives `IdentityTerm(width, 0.0)`."""
+    key_rank = 1_000_000_003
+
+    def combine_with(self, other):
+        total = self.coefficient + other.coefficient
+        if total == 0.0:
+            return IdentityTerm(self.total_qubits, 0.0)
+        return CancellingTerm(self.qubit, self.total_qubits, total)
 
 
 def dense_pauli_dict(H):
@@ -691,6 +705,47 @@ class TestCombineLikeTerms:
                          FakeNumberTerm(0, 2, 2.0)], 2)
         assert H.terms() == (FakeNumberTerm(0, 2, 3.0), SinglePauliTerm("ZI", 1.0))
 
+    # Exact cancellation of a term whose `combine_with` returns an `IdentityTerm`, as the
+    # fermionic terms will do.  The group stays empty at its position until the next like term.
+    def test_cancelled_group_restarts_with_next_like_term(self):
+        a, b = 0.37, 1.9
+        H = Hamiltonian([CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", b),
+                         CancellingTerm(0, 2, -a), CancellingTerm(0, 2, a)], 2)
+        assert H.terms() == (CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", b))
+
+    def test_cancelled_group_keeps_first_position(self):
+        a = 0.37
+        H = Hamiltonian([CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -a), SinglePauliTerm("XI", 0.6),
+                         CancellingTerm(0, 2, 0.81)], 2)
+        assert H.terms() == (CancellingTerm(0, 2, 0.81), SinglePauliTerm("ZZ", 1.9),
+                             SinglePauliTerm("XI", 0.6))
+
+    def test_cancelled_group_is_dropped_at_the_end(self):
+        a = 0.37
+        H = Hamiltonian([CancellingTerm(0, 2, a), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -a)], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.9),)
+
+    def test_restarted_group_uses_largest_norm_for_tolerance(self):
+        # After A, -A the sum restarts with the small remainder; it is small compared with the
+        # largest input (1e6), so the final relative tolerance drops it.
+        big, small = 1e6, 0.5 * DEFAULT_RTOL * 1e6
+        H = Hamiltonian([CancellingTerm(0, 2, big), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -big), CancellingTerm(0, 2, small)], 2)
+        assert H.terms() == (SinglePauliTerm("ZZ", 1.9),)
+
+    def test_restarted_group_above_tolerance_is_kept(self):
+        big, kept = 1e6, 2 * DEFAULT_RTOL * 1e6
+        H = Hamiltonian([CancellingTerm(0, 2, big), SinglePauliTerm("ZZ", 1.9),
+                         CancellingTerm(0, 2, -big), CancellingTerm(0, 2, kept)], 2)
+        assert H.terms() == (CancellingTerm(0, 2, kept), SinglePauliTerm("ZZ", 1.9))
+
+    def test_identity_a_minus_a_a_still_sums(self):
+        H = Hamiltonian([IdentityTerm(2, 0.37), SinglePauliTerm("ZZ", 1.9),
+                         IdentityTerm(2, -0.37), IdentityTerm(2, 0.37)], 2)
+        assert H.terms() == (IdentityTerm(2, 0.37), SinglePauliTerm("ZZ", 1.9))
+
     def test_all_terms_cancel_raises(self):
         with pytest.raises(ValueError, match="cancel"):
             Hamiltonian([SinglePauliTerm("XI", 0.5), SinglePauliTerm("XI", -0.5)], 2)
@@ -732,3 +787,58 @@ class TestCombineLikeTerms:
         np.testing.assert_allclose(H.to_dense_matrix(), expected, atol=1e-14)
 
 
+
+
+class TestTermFamilyCompatibility:
+    """`Hamiltonian` accepts one term family, with the identity allowed in either."""
+
+    PAULI = SinglePauliTerm("ZZI", 0.37)
+    MONOMIAL = HermitianMonomialTerm(3, (0, 2), -2.3)
+    HERMITIAN = HermitianBinomialTerm(3, (0,), (1,), (), 0.8 + 0.3j)
+    ANTI = AntiHermitianBinomialTerm(3, (0,), (2,), (1,), 0.4 - 0.7j)
+
+    def test_all_three_native_kinds_coexist(self):
+        terms = [self.MONOMIAL, self.HERMITIAN, self.ANTI]
+        assert Hamiltonian(terms, 3).terms() == tuple(terms)
+
+    @pytest.mark.parametrize("identity_first", [True, False])
+    @pytest.mark.parametrize("native", [MONOMIAL, HERMITIAN, ANTI])
+    def test_identity_accompanies_native_terms(self, native, identity_first):
+        identity = IdentityTerm(3, 0.61)
+        terms = [identity, native] if identity_first else [native, identity]
+        assert Hamiltonian(terms, 3).terms() == (identity, native)
+
+    @pytest.mark.parametrize("identity_first", [True, False])
+    def test_identity_accompanies_pauli_terms(self, identity_first):
+        identity = IdentityTerm(3, 0.61)
+        terms = [identity, self.PAULI] if identity_first else [self.PAULI, identity]
+        assert Hamiltonian(terms, 3).terms() == (identity, self.PAULI)
+
+    @pytest.mark.parametrize("native", [MONOMIAL, HERMITIAN, ANTI])
+    @pytest.mark.parametrize("pauli_first", [True, False])
+    def test_pauli_native_mixture_raises(self, native, pauli_first):
+        terms = [self.PAULI, native] if pauli_first else [native, self.PAULI]
+        with pytest.raises(ValueError, match="do not share a term family"):
+            Hamiltonian(terms, 3)
+
+    def test_mixture_raises_with_identity_between(self):
+        with pytest.raises(ValueError, match="do not share a term family"):
+            Hamiltonian([self.PAULI, IdentityTerm(3, 0.61), self.MONOMIAL], 3)
+
+    def test_mixture_raises_even_if_one_term_cancels(self):
+        cancelling = [self.MONOMIAL, SinglePauliTerm("XII", 0.5), SinglePauliTerm("XII", -0.5)]
+        with pytest.raises(ValueError, match="do not share a term family"):
+            Hamiltonian(cancelling, 3)
+
+    def test_native_width_mismatch_raises(self):
+        with pytest.raises(ValueError, match="Mismatch in number of qubits"):
+            Hamiltonian([self.MONOMIAL, HermitianMonomialTerm(4, (1,), 0.5)], 3)
+
+    def test_identity_only_raises(self):
+        with pytest.raises(ValueError, match="just the identity"):
+            Hamiltonian([IdentityTerm(3, 0.61)], 3)
+
+    def test_identity_plus_cancelling_native_pair_raises(self):
+        negated = HermitianMonomialTerm(3, (0, 2), 2.3)
+        with pytest.raises(ValueError, match="just the identity"):
+            Hamiltonian([IdentityTerm(3, 0.61), self.MONOMIAL, negated], 3)

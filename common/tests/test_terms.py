@@ -22,7 +22,12 @@ from qhat.common.pauli_string import PauliString
 from qhat.common.pauli_string_evolution import PauliStringEvolution
 from qhat.common.pauli_utils import pauli_string_to_matrix
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.fermionic_term import FermionicTerm
+from qhat.common.terms.anti_hermitian_binomial_term import AntiHermitianBinomialTerm
+from qhat.common.terms.hermitian_binomial_term import HermitianBinomialTerm
+from qhat.common.terms.hermitian_monomial_term import HermitianMonomialTerm
 from qhat.common.terms.identity_term import IdentityTerm
+from qhat.common.terms.sign_controlled_fermionic_term import SignControlledFermionicTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 from .term_helpers import FakeNonHermitianTerm
 
@@ -43,6 +48,37 @@ TERM_EXAMPLES = {
         IdentityTerm(3, -0.7, **kw),
         IdentityTerm(2, 0.25, **kw),
     ],
+    HermitianMonomialTerm: lambda **kw: [
+        HermitianMonomialTerm(4, (0, 2), -1.3, **kw),
+        HermitianMonomialTerm(4, (0, 2), 0.45, **kw),
+        HermitianMonomialTerm(4, (0, 2), 1.3, **kw),   # cancels the first exactly
+        HermitianMonomialTerm(4, (1,), 0.7, **kw),
+        HermitianMonomialTerm(3, (1,), 0.7, **kw),
+    ],
+    HermitianBinomialTerm: lambda **kw: [
+        HermitianBinomialTerm(4, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+        HermitianBinomialTerm(4, (0,), (2,), (1,), 0.3 + 0.2j, **kw),
+        HermitianBinomialTerm(4, (0,), (2,), (1,), -0.8 + 0.6j, **kw),   # cancels the first
+        HermitianBinomialTerm(4, (0,), (2,), (), 0.8 - 0.6j, **kw),
+        HermitianBinomialTerm(5, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+    ],
+    AntiHermitianBinomialTerm: lambda **kw: [
+        AntiHermitianBinomialTerm(4, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+        AntiHermitianBinomialTerm(4, (0,), (2,), (1,), 0.3 + 0.2j, **kw),
+        AntiHermitianBinomialTerm(4, (0,), (2,), (1,), -0.8 + 0.6j, **kw),   # cancels the first
+        AntiHermitianBinomialTerm(4, (0,), (2,), (), 0.8 - 0.6j, **kw),
+        AntiHermitianBinomialTerm(5, (0,), (2,), (1,), 0.8 - 0.6j, **kw),
+    ],
+    SignControlledFermionicTerm: lambda **kw: [
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), -1.3), **kw),
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), 1.3), **kw),   # cancels
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), 0.45), **kw),
+        SignControlledFermionicTerm(HermitianMonomialTerm(3, (0, 2), 0.45), 2, **kw),
+        SignControlledFermionicTerm(
+            HermitianBinomialTerm(4, (0,), (2,), (1,), 0.8 - 0.6j), **kw),
+        SignControlledFermionicTerm(
+            HermitianBinomialTerm(4, (0,), (2,), (1,), 0.3 + 0.2j), **kw),
+    ],
     # Test-only, so that the contract's checks for non-Hermitian terms run.
     FakeNonHermitianTerm: lambda **kw: [
         FakeNonHermitianTerm("XZI", 0.5j, **kw),
@@ -50,6 +86,24 @@ TERM_EXAMPLES = {
         FakeNonHermitianTerm("IYY", 0.5j, **kw),
     ],
 }
+
+
+# Classes whose methods are not implemented yet.  Their contract tests check that the method raises
+# NotImplementedError instead.  Remove a class once it supports the method.  The Pauli bridge is
+# unsupported for every native term (the plan's decision 3).
+NO_PAULI_BRIDGE = (HermitianMonomialTerm, HermitianBinomialTerm, SignControlledFermionicTerm)
+NO_EVOLUTION_YET = ()
+NO_SIGN_CONTROL_YET = ()
+NO_CONTROLLED_EVOLUTION_YET = ()
+
+
+def _expect_unimplemented(term, call, exempt):
+    """If `term` is in `exempt`, check that `call()` raises NotImplementedError and return True."""
+    if not isinstance(term, exempt):
+        return False
+    with pytest.raises(NotImplementedError):
+        call()
+    return True
 
 
 def _attribute_names(term):
@@ -97,6 +151,19 @@ def test_key_ranks_are_distinct_integers():
         assert isinstance(cls.key_rank, int), f"{cls.__name__}.key_rank must be an integer"
         assert owners.setdefault(cls.key_rank, cls) is cls, (
             f"{cls.__name__} and {owners[cls.key_rank].__name__} share key_rank {cls.key_rank}")
+
+
+def test_every_term_class_declares_families():
+    for cls in TERM_EXAMPLES:
+        fams = cls.term_families      # AttributeError here if a class forgot it
+        assert fams is None or (isinstance(fams, frozenset) and fams
+                                and all(isinstance(f, str) for f in fams)), cls.__name__
+
+
+def test_fermionic_classes_use_the_reserved_rank_range():
+    classes = [cls for cls in TERM_EXAMPLES if issubclass(cls, FermionicTerm)]
+    assert classes
+    assert all(200 <= cls.key_rank <= 299 for cls in classes)
 
 
 def test_operator_keys_sort_across_classes():
@@ -162,6 +229,8 @@ class TestTermContract:
 
     def test_to_pauli_strings(self, make_examples):
         for term in make_examples():
+            if _expect_unimplemented(term, term.to_pauli_strings, NO_PAULI_BRIDGE):
+                continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
                     term.to_pauli_strings()
@@ -191,6 +260,8 @@ class TestTermContract:
 
     def test_sign_controlled(self, make_examples):
         for term in make_examples():
+            if _expect_unimplemented(term, term.sign_controlled, NO_SIGN_CONTROL_YET):
+                continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
                     term.sign_controlled()
@@ -202,6 +273,9 @@ class TestTermContract:
 
     def test_evolution_operator(self, make_examples):
         for term in make_examples():
+            if _expect_unimplemented(
+                    term, lambda: term.generate_evolution_operator(0.3, 1.1), NO_EVOLUTION_YET):
+                continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
                     term.generate_evolution_operator(0.3, 1.1)
@@ -218,6 +292,10 @@ class TestTermContract:
 
     def test_adjoint_evolution_operator(self, make_examples):
         for term in make_examples():
+            if _expect_unimplemented(
+                    term, lambda: term.generate_evolution_operator(0.3, 1.1, is_adjoint=True),
+                    NO_EVOLUTION_YET):
+                continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
                     term.generate_evolution_operator(0.3, 1.1, is_adjoint=True)
@@ -297,7 +375,12 @@ class TestTermContract:
                 if other.operator_key() != key:
                     continue
                 combined = term.combine_with(other)
-                assert combined.operator_key() == key
+                if isinstance(combined, IdentityTerm) and not isinstance(term, IdentityTerm):
+                    # Exact cancellation of a term that cannot hold zero.
+                    assert combined.coefficient == 0.0
+                    assert combined.num_qubits() == term.num_qubits()
+                else:
+                    assert combined.operator_key() == key
                 np.testing.assert_allclose(
                     combined.to_dense_matrix(),
                     term.to_dense_matrix() + other.to_dense_matrix(), atol=1e-12)
@@ -308,6 +391,10 @@ class TestTermContract:
 
     def test_controlled_evolution_operator(self, make_examples):
         for term in make_examples():
+            if _expect_unimplemented(
+                    term, lambda: term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,)),
+                    NO_CONTROLLED_EVOLUTION_YET):
+                continue
             if not term.is_hermitian():
                 with pytest.raises(ValueError):
                     term.generate_evolution_operator(0.3, 1.1, ctrl_values=(1,))
