@@ -1,12 +1,14 @@
 import h5py
 import json
 import logging
+import math
 import numpy as np
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from openfermion import (
+    FermionOperator,
     InteractionOperator,
     QubitOperator,
     bravyi_kitaev,
@@ -29,7 +31,7 @@ from qhat.common.hermiticity import (
 )
 from qhat.common.MixedFermionBosonOperator import MixedFermionBosonOperator
 from qhat.common.terms.base_term import BaseTerm, shared_term_families
-from qhat.common.terms.fermion_encoding import as_encoding
+from qhat.common.terms.fermion_encoding import BK, JW, as_encoding
 from qhat.common.terms.fermionic_term import FermionicTerm
 from qhat.common.terms.hermitian_binomial_term import hermitian_binomial_term
 from qhat.common.terms.hermitian_monomial_term import monomial_term
@@ -73,6 +75,69 @@ def _pauli_terms_from_qubit_operator(qubit_operator, num_qubits):
     # integrals are complex, even for a Hermitian Hamiltonian; make them real here.
     pauli_strings = real_pauli_coefficients(qubit_operator.terms)
     return [pauli_term(ps, c, num_qubits) for ps, c in pauli_strings.items()]
+
+
+def _fermionic_terms_to_qubit_operator(terms):
+    """Map native fermionic `terms` to one combined OpenFermion `QubitOperator`.
+
+    This is deliberately a private, spectrum-bound-only conversion.  Native fermionic terms do
+    not implement the public `to_pauli_strings()` bridge: making that bridge generally available
+    would also enable Pauli-only algorithms such as qDRIFT, whose native-term support remains a
+    separate design question.
+
+    All non-identity terms must be `FermionicTerm` instances of one encoding; the Hamiltonian
+    constructor already enforces that invariant.  A weighted word
+        w n_occupied a+_create[0] ... a_annihilate[-1] ... a_annihilate[0]
+    is written in OpenFermion's `(orbital, action)` convention, where action 1 creates and 0
+    annihilates.  Mapping the *sum* once is important: it lets like Pauli strings from distinct
+    native terms cancel before the Pauli interval is formed.
+    """
+    if not terms:
+        raise ValueError("The fermionic Pauli-bound conversion needs at least one term.")
+    num_qubits = terms[0].num_qubits()
+    fermion_operator = FermionOperator()
+    encoding = None
+    for term in terms:
+        if isinstance(term, IdentityTerm):
+            fermion_operator += FermionOperator((), term.coefficient)
+            continue
+        if not isinstance(term, FermionicTerm):
+            raise TypeError(
+                "The fermionic Pauli-bound conversion requires only fermionic terms and the "
+                f"identity, got {type(term).__name__}.")
+        if encoding is None:
+            encoding = term.encoding
+        elif encoding != term.encoding:
+            # This is normally unreachable because `_combine_like_terms` already checks it, but
+            # keep this helper independently safe.
+            raise ValueError("Fermionic Pauli-bound conversion needs one common encoding.")
+        for word in term._weighted_words():
+            operators = (
+                tuple(operator for p in word.occupied for operator in ((p, 1), (p, 0)))
+                + tuple((p, 1) for p in word.create)
+                + tuple((p, 0) for p in reversed(word.annihilate))
+            )
+            fermion_operator += FermionOperator(operators, word.weight)
+
+    if encoding is None:
+        raise ValueError("The fermionic Pauli-bound conversion needs at least one fermionic term.")
+    if encoding == JW:
+        qubit_operator = jordan_wigner(fermion_operator)
+    elif encoding == BK:
+        # `bravyi_kitaev` otherwise infers its width from the highest occupied orbital.  That is
+        # not necessarily this Hamiltonian's register width, and a BK encoding depends on the
+        # width even when high orbitals have zero coefficients.
+        qubit_operator = bravyi_kitaev(fermion_operator, n_qubits=num_qubits)
+    elif encoding.mapping is not None:
+        qubit_operator = encoding.mapping(fermion_operator)
+    else:
+        raise NotImplementedError(
+            f"The fermion encoding {encoding.name!r} cannot convert terms to Pauli strings.")
+    if not isinstance(qubit_operator, QubitOperator):
+        raise TypeError(
+            f"Fermion encoding {encoding.name!r} returned {type(qubit_operator).__name__}, "
+            "not an OpenFermion QubitOperator.")
+    return qubit_operator
 
 # -------------------------------------------------------------------------------------------------
 
@@ -337,6 +402,69 @@ class Hamiltonian:
     #       handle and what it needs, should choose between the dense and matrix-free versions;
     #       the Hamiltonian should not decide for it.
 
+    @staticmethod
+    def _termwise_spectrum_bounds(terms):
+        """The midpoint/half-width interval and diagnostic data for already-combined `terms`."""
+        # The midpoint and half-width are defined only for Hermitian terms, and the interval
+        # arithmetic assumes Hermitian terms, which Trotterization requires of every term anyway.
+        for term in terms:
+            if not term.is_hermitian():
+                raise ValueError(
+                    f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
+        identity_coefficient = 0.0
+        non_identity_terms = []
+        for term in terms:
+            if isinstance(term, IdentityTerm):
+                identity_coefficient = term.coefficient
+            else:
+                non_identity_terms.append(term)
+        K = math.fsum(term.spectral_norm() for term in non_identity_terms)
+        M = math.fsum(term.spectral_midpoint() for term in non_identity_terms)
+        W = math.fsum(term.spectral_half_width() for term in non_identity_terms)
+        return (identity_coefficient + M - W, identity_coefficient + M + W,
+                len(non_identity_terms), identity_coefficient, K)
+
+    @staticmethod
+    def _log_termwise_spectrum_bounds(label, bounds):
+        """Log one termwise spectrum interval and its looser norm interval at verbose level."""
+        lo, hi, num_terms, identity_coefficient, K = bounds
+        logger.verbose(f"-- {label} number of terms after combining like terms = {num_terms}")
+        logger.verbose(f"-- {label} identity coefficient = {identity_coefficient}")
+        # The norm interval always contains this one, so it is only logged.
+        logger.verbose(
+            f"-- {label} norm bounds = "
+            f"[{identity_coefficient - K}, {identity_coefficient + K}]")
+        logger.verbose(f"-- {label} midpoint/half-width bounds = [{lo}, {hi}]")
+
+    @staticmethod
+    def _intersect_spectrum_bounds(left, right):
+        """Return the intersection of two certified intervals, rejecting an inconsistent pair."""
+        left_lo, left_hi = left
+        right_lo, right_hi = right
+        for name, lo, hi in (("left", left_lo, left_hi), ("right", right_lo, right_hi)):
+            if not np.isfinite(lo) or not np.isfinite(hi) or lo > hi:
+                raise ValueError(f"The {name} spectrum bounds are not a finite interval: [{lo}, {hi}].")
+        lo, hi = max(left_lo, right_lo), min(left_hi, right_hi)
+        if lo <= hi:
+            return lo, hi
+
+        # `fsum` makes a numerical disagreement very unlikely, but neither this code nor the
+        # OpenFermion transform uses directed rounding.  Treat a few ulps as a rounding guard:
+        # intersect the correspondingly outward-expanded intervals, and make the event visible.
+        scale = max(1.0, abs(left_lo), abs(left_hi), abs(right_lo), abs(right_hi))
+        guard = 32 * np.finfo(float).eps * scale
+        if lo - hi <= guard:
+            logger.warning(
+                "Fermionic and Pauli-string spectrum bounds miss by %g, within the numerical "
+                "guard %g; returning their outward-guarded intersection.", lo - hi, guard)
+            return lo - guard, hi + guard
+
+        # Correct bounds for one Hamiltonian must overlap.  Do not silently return a union or a
+        # midpoint: either would hide a conversion/bounding bug and could cease to be a bound.
+        raise ValueError(
+            "The fermionic and Pauli-string spectrum bounds do not overlap: "
+            f"[{left_lo}, {left_hi}] and [{right_lo}, {right_hi}].")
+
     def compute_spectrum_bounds(self):
         """
         An interval (lo, hi) guaranteed to contain every eigenvalue of the Hamiltonian.
@@ -347,38 +475,41 @@ class Hamiltonian:
         eigenvalue lies in both
             [c - K, c + K]   and   [c + M - W, c + M + W].
         The second interval is never wider than the first, and equals it when every term has a
-        symmetric spectrum (such as a Pauli string), so the second is the one returned.  The first
-        is only logged, for comparison.  The identity coefficient c is not changed by the midpoint
-        shift: the shift is only used inside this computation.
+        symmetric spectrum (such as a Pauli string), so the second is the termwise interval.
+
+        For a Pauli Hamiltonian that interval is returned directly.  For a native fermionic
+        Hamiltonian, the method also maps the *combined sum* of its fermionic terms to Pauli
+        strings, combines like strings, computes the Pauli interval, and returns the intersection
+        of the two certified intervals.  The native terms themselves are not changed.
 
         The constructor has already combined like terms, so +P and -P have cancelled and do not
-        both add to K.
-        Raises ValueError if any term is not Hermitian.
+        both add to K.  Raises ValueError if any term is not Hermitian, or if the two purported
+        bounds of a native fermionic Hamiltonian do not overlap.
         """
-        # The midpoint and half-width are defined only for Hermitian terms, and the interval
-        # arithmetic assumes Hermitian terms, which Trotterization requires of every term anyway.
-        for term in self._terms:
-            if not term.is_hermitian():
-                raise ValueError(
-                    f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
-        identity_coefficient = 0.0
-        terms = []
-        for term in self._terms:
-            if isinstance(term, IdentityTerm):
-                identity_coefficient = term.coefficient
-            else:
-                terms.append(term)
-        K = sum(term.spectral_norm() for term in terms)
-        M = sum(term.spectral_midpoint() for term in terms)
-        W = sum(term.spectral_half_width() for term in terms)
-        logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
-        logger.verbose(f"-- identity coefficient = {identity_coefficient}")
-        # The norm interval always contains this one, so it is only logged.
-        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, {identity_coefficient + K}]")
-        lo = identity_coefficient + M - W
-        hi = identity_coefficient + M + W
-        logger.verbose(f"-- midpoint/half-width bounds = [{lo}, {hi}]")
-        return lo, hi
+        native_bounds = self._termwise_spectrum_bounds(self._terms)
+        is_native_fermionic = (
+            any(isinstance(term, FermionicTerm) for term in self._terms)
+            and all(isinstance(term, (FermionicTerm, IdentityTerm)) for term in self._terms)
+        )
+        if not is_native_fermionic:
+            self._log_termwise_spectrum_bounds("Pauli-string", native_bounds)
+            return native_bounds[:2]
+
+        self._log_termwise_spectrum_bounds("fermionic-operator", native_bounds)
+        fermionic_bounds = native_bounds[:2]
+        logger.info(f"-- fermionic-operator eigenenergy bounds = {fermionic_bounds}")
+
+        qubit_operator = _fermionic_terms_to_qubit_operator(self._terms)
+        pauli_hamiltonian = Hamiltonian.from_pauli_strings(
+            real_pauli_coefficients(qubit_operator.terms), self._num_qubits)
+        pauli_bounds_data = self._termwise_spectrum_bounds(pauli_hamiltonian.terms())
+        self._log_termwise_spectrum_bounds("converted Pauli-string", pauli_bounds_data)
+        pauli_bounds = pauli_bounds_data[:2]
+        logger.info(f"-- converted Pauli-string eigenenergy bounds = {pauli_bounds}")
+
+        intersection = self._intersect_spectrum_bounds(fermionic_bounds, pauli_bounds)
+        logger.info(f"-- intersected eigenenergy bounds = {intersection}")
+        return intersection
 
     def compute_initial_energy_bounds(
             self,

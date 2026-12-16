@@ -1,11 +1,20 @@
 """Tests of `Hamiltonian.compute_spectrum_bounds` and its use in the initial energy bounds."""
 
+import logging
+
 import numpy as np
 import pytest
 
 from qhat.analysis.config_types import HamiltonianConfiguration
-from qhat.analysis.hamiltonian import Hamiltonian
+from openfermion import QubitOperator, get_sparse_operator
+
+from qhat.analysis import hamiltonian as hamiltonian_module
+from qhat.analysis.hamiltonian import Hamiltonian, _fermionic_terms_to_qubit_operator
+from qhat.common.hermiticity import real_pauli_coefficients
 from qhat.analysis.ordering import reorder_terms
+from qhat.common.terms.fermion_encoding import BK, JW
+from qhat.common.terms.hermitian_binomial_term import hermitian_binomial_term
+from qhat.common.terms.hermitian_monomial_term import monomial_term
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 from .term_helpers import FakeNonHermitianTerm, FakeNumberTerm
@@ -91,6 +100,174 @@ class TestMixedTerms:
         c = sum(t.coefficient for t in H.terms() if isinstance(t, IdentityTerm))
         K = sum(t.spectral_norm() for t in H.terms() if not isinstance(t, IdentityTerm))
         return c - K, c + K
+
+
+@pytest.fixture
+def hamiltonian_log(caplog):
+    """Capture INFO records of the Hamiltonian module's logger.  QHAT's logging setup stops the
+    "qhat" logger from propagating, so `caplog` only sees records when attached directly."""
+    logger = logging.getLogger("qhat.analysis.hamiltonian")
+    old_level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(caplog.handler)
+    yield caplog
+    logger.removeHandler(caplog.handler)
+    logger.setLevel(old_level)
+
+
+def term_list(*factory_results):
+    """Flatten the tuples of terms that the term factories return (empty for a zero amplitude)."""
+    return [term for result in factory_results for term in result]
+
+
+def random_native_terms(rng, num_orbitals, encoding, with_identity=False):
+    """Hopping, pair-excitation, number and number-product terms on `num_orbitals`, plus an
+    optional constant.  E.g. for 4 orbitals: 2 hops, one 0,1 <- 2,3 excitation, n_0 n_2, n_1."""
+    n = num_orbitals
+    pairs = [tuple(int(i) for i in sorted(rng.choice(n, 2, replace=False))) for _ in range(3)]
+    terms = term_list(
+        *(hermitian_binomial_term(n, (i,), (j,), (), rng.normal(), encoding=encoding)
+          for i, j in pairs),
+        hermitian_binomial_term(n, (0, 1), (n - 2, n - 1), (), rng.normal(), encoding=encoding),
+        monomial_term(n, (0, n - 2), rng.normal(), encoding=encoding),
+        monomial_term(n, (1,), rng.normal(), encoding=encoding))
+    if with_identity:
+        terms.insert(0, IdentityTerm(n, rng.normal()))
+    return terms
+
+
+def qubit_operator_matrix(qubit_operator, num_orbitals):
+    return get_sparse_operator(qubit_operator, n_qubits=num_orbitals).toarray()
+
+
+class TestNativeFermionicTerms:
+    def test_collecting_pauli_strings_tightens_the_native_interval(self):
+        # H = n_0 + n_1 - 2 n_0 n_1 has spectrum {0, 1}.  Bounding its three native terms
+        # separately gives [-2, 2], while collecting its JW Pauli strings gives
+        # H = (I - Z_0 Z_1) / 2 and hence [0, 1].
+        H = Hamiltonian(term_list(
+            monomial_term(2, (0,), 1.0),
+            monomial_term(2, (1,), 1.0),
+            monomial_term(2, (0, 1), -2.0)), 2)
+        native = Hamiltonian._termwise_spectrum_bounds(H.terms())
+        np.testing.assert_allclose(native[:2], (-2.0, 2.0))
+        np.testing.assert_allclose(H.compute_spectrum_bounds(), (0.0, 1.0))
+
+    @pytest.mark.parametrize("encoding", [JW, BK], ids=lambda e: e.name)
+    @pytest.mark.parametrize("seed", range(6))
+    def test_encloses_spectrum_and_is_no_wider_than_either_interval(self, encoding, seed):
+        rng = np.random.default_rng(seed)
+        H = Hamiltonian(random_native_terms(rng, 4, encoding, with_identity=seed % 2 == 0), 4)
+        bounds = H.compute_spectrum_bounds()
+        assert_encloses_spectrum(H, bounds)
+
+        native = Hamiltonian._termwise_spectrum_bounds(H.terms())[:2]
+        converted = Hamiltonian.from_pauli_strings(
+            real_pauli_coefficients(_fermionic_terms_to_qubit_operator(H.terms()).terms), 4)
+        pauli = Hamiltonian._termwise_spectrum_bounds(converted.terms())[:2]
+        np.testing.assert_allclose(
+            bounds, (max(native[0], pauli[0]), min(native[1], pauli[1])), atol=1e-12)
+
+    @pytest.mark.parametrize("encoding", [JW, BK], ids=lambda e: e.name)
+    @pytest.mark.parametrize("num_orbitals", [4, 6])
+    def test_conversion_reproduces_the_dense_matrix(self, encoding, num_orbitals):
+        # The strongest check of operator order and signs: the Pauli sum must be the same matrix
+        # as the term's own dense matrix, in the same encoding.
+        rng = np.random.default_rng(num_orbitals)
+        terms = random_native_terms(rng, num_orbitals, encoding, with_identity=True)
+        H = Hamiltonian(terms, num_orbitals)
+        qubit_operator = _fermionic_terms_to_qubit_operator(H.terms())
+        np.testing.assert_allclose(
+            qubit_operator_matrix(qubit_operator, num_orbitals), H.to_dense_matrix(), atol=1e-12)
+
+    def test_bk_conversion_uses_the_register_width_not_the_highest_orbital(self):
+        # Only orbitals 1 and 4 appear, so OpenFermion would infer a 5-qubit BK tree, but the
+        # register has 6 qubits and the BK strings differ.
+        terms = term_list(hermitian_binomial_term(6, (1,), (4,), (), 0.7, encoding=BK),
+                          monomial_term(6, (4,), -0.4, encoding=BK))
+        H = Hamiltonian(terms, 6)
+        qubit_operator = _fermionic_terms_to_qubit_operator(H.terms())
+        np.testing.assert_allclose(
+            qubit_operator_matrix(qubit_operator, 6), H.to_dense_matrix(), atol=1e-12)
+        assert_encloses_spectrum(H, H.compute_spectrum_bounds())
+
+    def test_identity_shifts_the_interval(self):
+        rng = np.random.default_rng(3)
+        terms = random_native_terms(rng, 4, JW)
+        base = Hamiltonian(terms, 4).compute_spectrum_bounds()
+        shifted = Hamiltonian([IdentityTerm(4, 1.75)] + terms, 4).compute_spectrum_bounds()
+        np.testing.assert_allclose(shifted, (base[0] + 1.75, base[1] + 1.75), atol=1e-12)
+
+    def test_log_reports_both_intervals_and_their_intersection(self, hamiltonian_log):
+        H = Hamiltonian(term_list(monomial_term(2, (0,), 1.0), monomial_term(2, (1,), 1.0),
+                                  monomial_term(2, (0, 1), -2.0)), 2)
+        lo, hi = H.compute_spectrum_bounds()
+        lines = [r.getMessage() for r in hamiltonian_log.records]
+        assert any(l.startswith("-- fermionic-operator eigenenergy bounds") and "-2.0" in l
+                   for l in lines)
+        assert any(l.startswith("-- converted Pauli-string eigenenergy bounds") for l in lines)
+        assert any(l.startswith("-- intersected eigenenergy bounds") and str((lo, hi)) in l
+                   for l in lines)
+
+    def test_pauli_hamiltonian_does_not_convert_or_intersect(self, hamiltonian_log):
+        H = Hamiltonian(random_pauli_terms(np.random.default_rng(0), 3, 5), 3)
+        H.compute_spectrum_bounds()
+        assert "intersected" not in hamiltonian_log.text
+        assert "converted" not in hamiltonian_log.text
+
+    def test_disjoint_intervals_raise(self, monkeypatch):
+        # A broken conversion (here, a constant added to the operator) must not be hidden.
+        H = Hamiltonian(term_list(monomial_term(2, (0,), 1.0), monomial_term(2, (1,), 1.0)), 2)
+        real = hamiltonian_module._fermionic_terms_to_qubit_operator
+        monkeypatch.setattr(hamiltonian_module, "_fermionic_terms_to_qubit_operator",
+                            lambda terms: real(terms) + QubitOperator((), 100.0))
+        with pytest.raises(ValueError, match="do not overlap"):
+            H.compute_spectrum_bounds()
+
+
+class TestIntersectSpectrumBounds:
+    intersect = staticmethod(Hamiltonian._intersect_spectrum_bounds)
+
+    def test_overlapping_intervals(self):
+        assert self.intersect((-2.0, 2.0), (0.5, 3.0)) == (0.5, 2.0)
+
+    def test_nested_interval_is_returned(self):
+        assert self.intersect((-2.0, 2.0), (-0.5, 0.25)) == (-0.5, 0.25)
+
+    def test_rounding_sized_gap_is_widened_and_warned(self, hamiltonian_log):
+        gap = 4 * np.finfo(float).eps
+        lo, hi = self.intersect((-1.0, 1.0), (1.0 + gap, 3.0))
+        assert lo <= 1.0 <= 1.0 + gap <= hi      # both endpoints stay enclosed
+        assert "numerical guard" in hamiltonian_log.text
+
+    def test_large_gap_raises(self):
+        with pytest.raises(ValueError, match="do not overlap"):
+            self.intersect((-1.0, 1.0), (1.5, 3.0))
+
+    @pytest.mark.parametrize("bad", [(np.nan, 1.0), (0.0, np.inf), (2.0, 1.0)])
+    def test_invalid_interval_raises(self, bad):
+        with pytest.raises(ValueError, match="not a finite interval"):
+            self.intersect(bad, (0.0, 1.0))
+
+
+class TestFermionicConversionErrors:
+    def test_no_terms(self):
+        with pytest.raises(ValueError, match="at least one term"):
+            _fermionic_terms_to_qubit_operator([])
+
+    def test_identity_only(self):
+        with pytest.raises(ValueError, match="at least one fermionic term"):
+            _fermionic_terms_to_qubit_operator([IdentityTerm(2, 1.0)])
+
+    def test_pauli_term_is_rejected(self):
+        with pytest.raises(TypeError, match="fermionic terms"):
+            _fermionic_terms_to_qubit_operator([pauli_term("ZZ", 0.5)])
+
+    def test_mixed_encodings_are_rejected(self):
+        terms = term_list(monomial_term(2, (0,), 1.0, encoding=JW),
+                          monomial_term(2, (1,), 1.0, encoding=BK))
+        with pytest.raises(ValueError, match="common encoding"):
+            _fermionic_terms_to_qubit_operator(terms)
 
 
 def test_non_hermitian_term_raises():
