@@ -2,10 +2,10 @@ import logging
 
 from pyLIQTR.utils.resource_analysis import estimate_resources as estimate_pyliqtr
 from pyLIQTR.utils.resource_analysis import get_T_counts_from_rotations
+from qualtran.resource_counting import get_cost_value, QubitCount
 from qualtran.cirq_interop.t_complexity_protocol import t_complexity
 
 from qhat.analysis.config_types import AnalysisConfiguration
-from qhat.analysis.qubit_summary import qubit_count
 from qhat.analysis.utils import normalize_string_or_list_to_list
 
 logger = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ def resource_estimation_pyliqtr(algorithm, rotation_gate_precision=None,
                                       rotation_gate_precision, algorithm_precision)
     # The qubit count is the peak in use. pyLIQTR's LogicalQubits counts registers only.
     try:
-        qubits = qubit_count(algorithm)
+        qubits = get_cost_value(algorithm, QubitCount())
     except Exception as error:    # e.g. Qualtran's QubitCount fails on TextbookQPE
         if "LogicalQubits" not in resources:
             raise
@@ -97,7 +97,7 @@ def resource_estimation_qualtran(algorithm, rotation_gate_precision=None,
     logger.verbose("Estimating resources with Qualtran.")
 
     t_cliff_resources = t_complexity(algorithm)
-    qubits = qubit_count(algorithm)
+    qubits = get_cost_value(algorithm, QubitCount())
 
     resource_dict = convert_rotations(t_cliff_resources.t, t_cliff_resources.clifford,
                                       t_cliff_resources.rotations,
