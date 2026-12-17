@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 from qualtran.bloqs.phase_estimation import TextbookQPE
 
-from qhat.analysis.algorithm import build_algorithm, qpe_energy_margin, qpe_energy_window
+from qhat.analysis.algorithm import (
+    build_algorithm, PatchedTextbookQPE, qpe_energy_margin, qpe_energy_window)
 from qhat.analysis.config_types import (
     AlgorithmConfiguration, HamiltonianConfiguration, UnitaryConfiguration)
 from qhat.analysis.file_io import load_state, save_state
@@ -87,11 +88,11 @@ class TestRouting:
     def test_default_method_is_valid(self, unitary):
         config = AlgorithmConfiguration()
         config.num_phase_qubits = 3
-        assert build_algorithm(config, unitary) == TextbookQPE(unitary, 3)
+        assert build_algorithm(config, unitary) == PatchedTextbookQPE(unitary, 3)
 
     def test_qualtran_textbook(self, unitary):
         config = make_config(method="QPE: qualtran textbook", num_phase_qubits=3)
-        assert build_algorithm(config, unitary) == TextbookQPE(unitary, 3)
+        assert build_algorithm(config, unitary) == PatchedTextbookQPE(unitary, 3)
 
 
 @pytest.mark.parametrize("method, qpe_class", [

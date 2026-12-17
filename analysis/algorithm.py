@@ -34,6 +34,7 @@ import attrs
 
 from qualtran import CtrlSpec
 from qualtran.bloqs.phase_estimation import TextbookQPE, QubitizationQPE
+from qualtran.resource_counting import get_cost_value, QubitCount
 from qualtran.bloqs.qubitization.qubitization_walk_operator import QubitizationWalkOperator
 
 from pyLIQTR.qubitization.phase_estimation import QubitizedPhaseEstimation
@@ -64,6 +65,26 @@ class PatchedQubitizationQPE(QubitizationQPE):
             (self.walk, M - 2),
             (self.qft_inv, 1),
         }
+
+# Qualtran's QubitCount can't handle TextbookQPE: it decomposes it through Cirq, which builds every
+# controlled power of the unitary gate by gate (hours for a large Trotter circuit), then raises
+# an error.  This subclass gives QubitCount a static answer, as FlexibleQPE does.
+@attrs.frozen
+class PatchedTextbookQPE(TextbookQPE):
+    def my_static_costs(self, cost_key):
+        """`QubitCount` as the widest step, each with the qubits idle during it: the phase-register
+        preparation, one controlled unitary, and the inverse QFT.
+
+        E.g. 4 phase qubits and a 3-qubit unitary: 4 + 3 = 7 (if controlling it adds no ancilla).
+        """
+        if not isinstance(cost_key, QubitCount):
+            return NotImplemented
+        phase = self.m_bits
+        target = sum(register.total_bits() for register in self.target_registers)
+        return max(
+            get_cost_value(self.ctrl_state_prep, cost_key) + target,
+            get_cost_value(self.unitary.controlled(), cost_key) + phase - 1,
+            get_cost_value(self.qft_inv, cost_key) + target)
 
 # -------------------------------------------------------------------------------------------------
 
@@ -160,11 +181,12 @@ def build_qpe_qualtran_textbook(
     P = config_algorithm.num_phase_qubits
     if P is not None:
         logger.verbose(f"-- using user-specified number of phase qubits ({P})")
-        qpe = TextbookQPE(unitary, P)
+        qpe = PatchedTextbookQPE(unitary, P)
     else:
         phase_error, probability_of_failure = qpe_requirements(config_algorithm, unitary)
-        qpe = TextbookQPE.from_precision_and_delta(
-                unitary, precision_bits(phase_error), probability_of_failure)
+        m_bits = TextbookQPE.from_precision_and_delta(
+            unitary, precision_bits(phase_error), probability_of_failure).m_bits
+        qpe = PatchedTextbookQPE(unitary, m_bits)
     logger.verbose(f"-- number of phase qubits = {qpe.m_bits}")
     return qpe
 
