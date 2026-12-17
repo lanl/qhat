@@ -7,7 +7,7 @@ import pytest
 from qhat.analysis.algorithm import (
     build_algorithm, check_algorithm_settings, control_values)
 from qhat.analysis.config_types import AlgorithmConfiguration
-from qhat.analysis.qubit_summary import log_qubit_summary, qubit_count
+from qhat.analysis.qubit_summary import log_qubit_summary
 from qhat.analysis.resource_estimation import estimate_resources
 from .term_helpers import pauli_terms
 from qhat.common.trotter_flattened import Trotterization
@@ -104,14 +104,13 @@ class TestSummaryContent:
             log_qubit_summary(config, unitary, algorithm)
         assert "components add up to 4, but Qualtran QubitCount says 5" in caplog.text
 
-    def test_textbook_qpe_total(self, caplog):
-        """Qualtran's QubitCount crashes on TextbookQPE; `qubit_count` still gives the total."""
+    def test_textbook_qpe_total_unavailable(self, caplog):
+        """Qualtran's QubitCount crashes on TextbookQPE; the summary survives."""
         config = make_config("QPE: qualtran textbook", num_phase_qubits=3)
         text, _ = summary(caplog, config)
         assert "system qubits: 3" in text
         assert "phase qubits: 3" in text
-        assert "total: 6" in text
-        assert "WARNING" not in text
+        assert "total is unavailable" in text
 
 
 class TestControlValuesSetting:
@@ -196,13 +195,13 @@ class TestQubitCountInResources:
         qualtran = estimate_resources("qualtran", algorithm)["qualtran"]
         assert pyliqtr["qubit_count"] == qualtran["qubit_count"] == 6
 
-    def test_textbook_qpe_peak_qubits(self, caplog):
+    def test_textbook_qpe_falls_back_to_logical_qubits(self, caplog):
         config = make_config("QPE: qualtran textbook", num_phase_qubits=3)
         algorithm = build_algorithm(config, trotter())
         with caplog.at_level(logging.WARNING):
             resources = estimate_resources("pyliqtr", algorithm)["pyliqtr"]
         assert resources["qubit_count"] == 6
-        assert "WARNING" not in caplog.text
+        assert "counts registers only" in caplog.text
 
 
 class TestDriverEndToEnd:
@@ -253,24 +252,3 @@ class TestDriverEndToEnd:
         assert "phase qubits: 3" in text
         assert "WARNING" not in log
         assert "control_values" not in toml
-
-
-class TestQubitCountShortcut:
-    """`qubit_count` handles `TextbookQPE`, which Qualtran's `QubitCount` can't decompose."""
-
-    @pytest.mark.parametrize("phase_qubits", [2, 4, 5])
-    def test_textbook_qpe(self, phase_qubits):
-        algorithm = build_algorithm(
-            make_config("QPE: qualtran textbook", num_phase_qubits=phase_qubits), trotter())
-        assert qubit_count(algorithm) == 3 + phase_qubits
-
-    def test_not_expanded(self, monkeypatch):
-        """The shortcut never asks Qualtran to decompose the whole `TextbookQPE`."""
-        algorithm = build_algorithm(
-            make_config("QPE: qualtran textbook", num_phase_qubits=4), trotter())
-        monkeypatch.setattr(type(algorithm), "decompose_bloq", None)
-        assert qubit_count(algorithm) == 7
-
-    def test_other_algorithms_use_qualtran(self):
-        algorithm = build_algorithm(make_config("QPE: QHAT flexible", num_phase_qubits=4), trotter())
-        assert qubit_count(algorithm) == get_cost_value(algorithm, QubitCount())

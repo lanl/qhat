@@ -16,7 +16,6 @@ Example (QPE with 9 phase qubits on a 12-qubit system):
 import logging
 import math
 
-from qualtran.bloqs.phase_estimation import TextbookQPE
 from qualtran.resource_counting import get_cost_value, QubitCount
 
 from qhat.analysis.config_types import AlgorithmConfiguration
@@ -106,31 +105,10 @@ def log_qpe_energy_bin(config_algorithm: AlgorithmConfiguration, unitary, algori
                    f"(t = {tevol_hbar:.5g} hbar, P = {num_phase} phase qubits; {requested})")
     return width
 
-def qubit_count(algorithm) -> int:
-    """
-    Peak number of qubits in use (Qualtran's `QubitCount`), without expanding `TextbookQPE`.
-
-    Qualtran's `QubitCount` decomposes `TextbookQPE` through Cirq, which builds every controlled
-    power of the unitary gate by gate; for a large Trotter circuit that takes hours, and for
-    small ones it raises an error. Here the width is the widest of its three steps, each plus the
-    qubits idle during it: the phase-register preparation, one controlled unitary (the unitary's
-    width plus 1 control, plus the other phase qubits), and the inverse QFT.
-    E.g. 4 phase qubits and a 3-qubit unitary: 4 + 3 = 7.
-    """
-    if not isinstance(algorithm, TextbookQPE):
-        return int(get_cost_value(algorithm, QubitCount()))
-    phase = algorithm.m_bits
-    target = sum(register.total_bits() for register in algorithm.target_registers)
-    return int(max(
-        phase + target,
-        get_cost_value(algorithm.ctrl_state_prep, QubitCount()) + target,
-        get_cost_value(algorithm.unitary, QubitCount()) + 1 + phase - 1,
-        get_cost_value(algorithm.qft_inv, QubitCount()) + target))
-
 def log_qubit_summary(config_algorithm: AlgorithmConfiguration, unitary, algorithm):
     """Log the qubit summary block (INFO), with a warning if the parts don't add up."""
     try:
-        total = qubit_count(algorithm)
+        total = int(get_cost_value(algorithm, QubitCount()))
         source = "Qualtran QubitCount"
     except Exception as error:    # e.g. Qualtran's QubitCount fails on TextbookQPE
         logger.warning(f"Qubit summary: Qualtran QubitCount failed ({type(error).__name__}); "
