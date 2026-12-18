@@ -12,6 +12,7 @@ from qhat.analysis.resource_estimation import estimate_resources
 from .term_helpers import pauli_terms
 from qhat.common.trotter_flattened import Trotterization
 from qualtran.resource_counting import get_cost_value, QubitCount
+from qualtran.resource_counting import QECGatesCost
 
 # Three qubits, non-commuting terms, an odd time and several steps
 TERMS = (("XZI", 0.5), ("IZY", 0.3), ("ZXX", 0.2))
@@ -104,13 +105,14 @@ class TestSummaryContent:
             log_qubit_summary(config, unitary, algorithm)
         assert "components add up to 4, but Qualtran QubitCount says 5" in caplog.text
 
-    def test_textbook_qpe_total_unavailable(self, caplog):
-        """Qualtran's QubitCount crashes on TextbookQPE; the summary survives."""
+    def test_textbook_qpe_total(self, caplog):
+        """Qualtran's own QubitCount crashes on TextbookQPE; ours has a total."""
         config = make_config("QPE: qualtran textbook", num_phase_qubits=3)
         text, _ = summary(caplog, config)
         assert "system qubits: 3" in text
         assert "phase qubits: 3" in text
-        assert "total is unavailable" in text
+        assert "total: 6" in text
+        assert "WARNING" not in text
 
 
 class TestControlValuesSetting:
@@ -195,13 +197,13 @@ class TestQubitCountInResources:
         qualtran = estimate_resources("qualtran", algorithm)["qualtran"]
         assert pyliqtr["qubit_count"] == qualtran["qubit_count"] == 6
 
-    def test_textbook_qpe_falls_back_to_logical_qubits(self, caplog):
+    def test_textbook_qpe_peak_qubits(self, caplog):
         config = make_config("QPE: qualtran textbook", num_phase_qubits=3)
         algorithm = build_algorithm(config, trotter())
         with caplog.at_level(logging.WARNING):
             resources = estimate_resources("pyliqtr", algorithm)["pyliqtr"]
         assert resources["qubit_count"] == 6
-        assert "counts registers only" in caplog.text
+        assert "WARNING" not in caplog.text
 
 
 class TestDriverEndToEnd:
@@ -252,3 +254,25 @@ class TestDriverEndToEnd:
         assert "phase qubits: 3" in text
         assert "WARNING" not in log
         assert "control_values" not in toml
+
+
+class TestTextbookQPEQubitCount:
+    """`PatchedTextbookQPE` answers `QubitCount` without decomposing the QPE bloq."""
+
+    @pytest.mark.parametrize("phase_qubits", [2, 4, 5])
+    def test_value(self, phase_qubits):
+        algorithm = build_algorithm(
+            make_config("QPE: qualtran textbook", num_phase_qubits=phase_qubits), trotter())
+        assert get_cost_value(algorithm, QubitCount()) == 3 + phase_qubits
+
+    def test_not_expanded(self, monkeypatch):
+        algorithm = build_algorithm(
+            make_config("QPE: qualtran textbook", num_phase_qubits=4), trotter())
+        monkeypatch.setattr(type(algorithm), "decompose_bloq", None)
+        assert get_cost_value(algorithm, QubitCount()) == 7
+
+    def test_other_costs_unchanged(self):
+        """Only QubitCount is answered statically; other cost keys use the call graph."""
+        algorithm = build_algorithm(
+            make_config("QPE: qualtran textbook", num_phase_qubits=3), trotter())
+        assert algorithm.my_static_costs(QECGatesCost()) is NotImplemented
