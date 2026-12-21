@@ -180,3 +180,30 @@ class TestControlledRotationMethodOption:
         with caplog.at_level(logging.INFO, logger="qhat.analysis.algorithm"):
             build_algorithm(config, trotter)
         assert "controlled-rotation method" not in caplog.text
+
+
+# -------------------------------------------------------------------------------------------------
+# The `ordering_seed` unitary option
+# -------------------------------------------------------------------------------------------------
+
+class TestOrderingSeedOption:
+    def test_set_is_stored_and_in_toml(self):
+        config = UnitaryConfiguration()
+        config.encode_ramped_trotter(
+            energy_error=1e-2, ordering_method="random", ordering_seed=8123)
+        assert config.ordering_seed == 8123
+        assert config._generate_TOML_table()["ordering_seed"] == 8123
+
+    def test_unset_is_none_and_not_in_toml(self):
+        config = UnitaryConfiguration()
+        config.encode_ramped_trotter(energy_error=1e-2, ordering_method="random")
+        assert config.ordering_seed is None
+        assert "ordering_seed" not in config._generate_TOML_table()
+
+    def test_qdrift_table_is_unaffected(self):
+        config = UnitaryConfiguration()
+        config.encode_qdrift(energy_error=1e-2, seed=4417)
+        table = config._generate_TOML_table()
+        assert table["seed"] == 4417
+        assert "ordering_seed" not in table
+        assert "ordering_method" not in table

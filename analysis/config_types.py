@@ -157,6 +157,10 @@ class UnitaryConfiguration(ConfigurationBase):
                 "reproduce the original gate counts, use trotter_combine_terms = False.")
         self.trotter_combine_terms = kwargs.get("trotter_combine_terms", True)
         self.ordering_method = kwargs.get("ordering_method", None)
+        # Seed for the "random" ordering_method; `None` means QHAT chooses one and logs it.
+        # Only valid together with ordering_method="random", which is checked when the terms
+        # are ordered (see `reorder_terms` in ordering.py).
+        self.ordering_seed = kwargs.get("ordering_seed", None)
         self.trotter_order = kwargs.get("trotter_order", None)
         self.trotter_steps = kwargs.get("trotter_steps", None)
         self.tensor_contraction_method = kwargs.get("tensor_contraction_method", None)
@@ -212,6 +216,7 @@ class UnitaryConfiguration(ConfigurationBase):
         self.save_if_present(table, "trotter_implementation")
         self.save_if_present(table, "trotter_combine_terms")
         self.save_if_present(table, "ordering_method")
+        self.save_if_present(table, "ordering_seed")
         self.save_if_present(table, "trotter_order")
         self.save_if_present(table, "trotter_steps")
         self.save_if_present(table, "seed")
