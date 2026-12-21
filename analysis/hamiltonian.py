@@ -159,7 +159,6 @@ class Hamiltonian:
         Returns the core operator, which may be needed by downstream algorithms (such as block
         encodings from pyLIQTR).
         """
-        # TODO: Do we really need to store the core_operator, or can it be constructed on demand?
         if self._core_operator is None:
             raise ValueError(
                 "This Hamiltonian was not generated with a core operator, so requesting the core "
