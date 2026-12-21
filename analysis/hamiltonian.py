@@ -8,7 +8,6 @@ from typing import Any
 
 from openfermion import (
     InteractionOperator,
-    QubitOperator,
     bravyi_kitaev,
     jordan_wigner,
 )
@@ -33,21 +32,6 @@ from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 
 logger = logging.getLogger(__name__)
-
-# -------------------------------------------------------------------------------------------------
-
-def boson_to_qubit_operator(bosonic_operator, Nmax):
-    qubit_op = QubitOperator()
-    qubits_per_mode = int(np.ceil(np.log2(Nmax + 1)))
-
-fermionic_mapping = {
-    "JW" : jordan_wigner,
-    "BK" : bravyi_kitaev,
-}
-bosonic_mapping = {
-    "binary" : BosonicBinaryEncoding,
-    #"unary"  : BosonicUnaryEncoding,
-}
 
 # -------------------------------------------------------------------------------------------------
 
@@ -124,6 +108,16 @@ def _combine_like_terms(terms, num_qubits):
     return tuple(identities + others)
 
 # -------------------------------------------------------------------------------------------------
+
+FERMIONIC_MAPPINGS = {
+    "JW": jordan_wigner,
+    "BK": bravyi_kitaev,
+}
+
+BOSONIC_MAPPINGS = {
+    "binary": BosonicBinaryEncoding,
+    #"unary": BosonicUnaryEncoding,
+}
 
 class Hamiltonian:
     """
@@ -283,12 +277,12 @@ class Hamiltonian:
     def from_fermionic_second_quantization(cls, constant, one_body, two_body, fermion_mapping):
         """
         Construct a Hamiltonian from fermionic second-quantization tensors in the OpenFermion
-        convention.  `fermion_mapping` is a name in `fermionic_mapping` or a callable that maps an
+        convention.  `fermion_mapping` is a name in `FERMIONIC_MAPPINGS` or a callable that maps an
         InteractionOperator to a QubitOperator.
         """
         constant, _ = _validate_fermionic_tensors(constant, one_body, two_body)
         if isinstance(fermion_mapping, str):
-            fermion_mapping = fermionic_mapping[fermion_mapping]
+            fermion_mapping = FERMIONIC_MAPPINGS[fermion_mapping]
         operator = InteractionOperator(constant, one_body, two_body)
         terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
         return cls(terms, operator.n_qubits, core_operator=operator)
@@ -299,8 +293,8 @@ class Hamiltonian:
         """
         Construct a Hamiltonian from mixed fermion-boson second-quantization tensors.  The
         fermionic tensors are in the OpenFermion convention, and `interaction` has shape
-        (Nf, Nf, Nb).  `fermion_mapping` is a name in `fermionic_mapping` or a callable;
-        `boson_mapping` is a name in `bosonic_mapping` (which uses `max_bosons_per_state`) or an
+        (Nf, Nf, Nb).  `fermion_mapping` is a name in `FERMIONIC_MAPPINGS` or a callable;
+        `boson_mapping` is a name in `BOSONIC_MAPPINGS` (which uses `max_bosons_per_state`) or an
         encoding object.
         """
         constant, num_orbitals = _validate_fermionic_tensors(constant, one_body, two_body)
@@ -316,11 +310,11 @@ class Hamiltonian:
             check_hermitian_one_body(
                 f"fermion-boson interaction tensor [:,:,{n}]", interaction[:, :, n])
         if isinstance(fermion_mapping, str):
-            fermion_mapping = fermionic_mapping[fermion_mapping]
+            fermion_mapping = FERMIONIC_MAPPINGS[fermion_mapping]
         if isinstance(boson_mapping, str):
             if max_bosons_per_state is None:
                 raise ValueError("Maximum bosons per state is required for a bosonic mapping.")
-            boson_mapping = bosonic_mapping[boson_mapping](max_bosons_per_state)
+            boson_mapping = BOSONIC_MAPPINGS[boson_mapping](max_bosons_per_state)
         operator = MixedFermionBosonOperator(
             constant, one_body, two_body, boson_number_coefficient, interaction)
         operator.set_fermionic_encoding(fermion_mapping)
