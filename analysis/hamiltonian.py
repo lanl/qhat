@@ -1,12 +1,14 @@
 import h5py
 import json
 import logging
+import math
 import numpy as np
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from openfermion import (
+    FermionOperator,
     InteractionOperator,
     QubitOperator,
     bravyi_kitaev,
@@ -28,7 +30,11 @@ from qhat.common.hermiticity import (
     require_real_scalar,
 )
 from qhat.common.MixedFermionBosonOperator import MixedFermionBosonOperator
-from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.base_term import BaseTerm, shared_term_families
+from qhat.common.terms.fermion_encoding import BK, JW, as_encoding
+from qhat.common.terms.fermionic_term import FermionicTerm
+from qhat.common.terms.hermitian_binomial_term import hermitian_binomial_term
+from qhat.common.terms.hermitian_monomial_term import monomial_term
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 
@@ -70,6 +76,173 @@ def _pauli_terms_from_qubit_operator(qubit_operator, num_qubits):
     pauli_strings = real_pauli_coefficients(qubit_operator.terms)
     return [pauli_term(ps, c, num_qubits) for ps, c in pauli_strings.items()]
 
+
+def _fermionic_terms_to_qubit_operator(terms):
+    """Map native fermionic `terms` to one combined OpenFermion `QubitOperator`.
+
+    This is deliberately a private, spectrum-bound-only conversion.  Native fermionic terms do
+    not implement the public `to_pauli_strings()` bridge: making that bridge generally available
+    would also enable Pauli-only algorithms such as qDRIFT, whose native-term support remains a
+    separate design question.
+
+    All non-identity terms must be `FermionicTerm` instances of one encoding; the Hamiltonian
+    constructor already enforces that invariant.  A weighted word
+        w n_occupied a+_create[0] ... a_annihilate[-1] ... a_annihilate[0]
+    is written in OpenFermion's `(orbital, action)` convention, where action 1 creates and 0
+    annihilates.  Mapping the *sum* once is important: it lets like Pauli strings from distinct
+    native terms cancel before the Pauli interval is formed.
+    """
+    if not terms:
+        raise ValueError("The fermionic Pauli-bound conversion needs at least one term.")
+    num_qubits = terms[0].num_qubits()
+    fermion_operator = FermionOperator()
+    encoding = None
+    for term in terms:
+        if isinstance(term, IdentityTerm):
+            fermion_operator += FermionOperator((), term.coefficient)
+            continue
+        if not isinstance(term, FermionicTerm):
+            raise TypeError(
+                "The fermionic Pauli-bound conversion requires only fermionic terms and the "
+                f"identity, got {type(term).__name__}.")
+        if encoding is None:
+            encoding = term.encoding
+        elif encoding != term.encoding:
+            # This is normally unreachable because `_combine_like_terms` already checks it, but
+            # keep this helper independently safe.
+            raise ValueError("Fermionic Pauli-bound conversion needs one common encoding.")
+        for word in term._weighted_words():
+            operators = (
+                tuple(operator for p in word.occupied for operator in ((p, 1), (p, 0)))
+                + tuple((p, 1) for p in word.create)
+                + tuple((p, 0) for p in reversed(word.annihilate))
+            )
+            fermion_operator += FermionOperator(operators, word.weight)
+
+    if encoding is None:
+        raise ValueError("The fermionic Pauli-bound conversion needs at least one fermionic term.")
+    if encoding == JW:
+        qubit_operator = jordan_wigner(fermion_operator)
+    elif encoding == BK:
+        # `bravyi_kitaev` otherwise infers its width from the highest occupied orbital.  That is
+        # not necessarily this Hamiltonian's register width, and a BK encoding depends on the
+        # width even when high orbitals have zero coefficients.
+        qubit_operator = bravyi_kitaev(fermion_operator, n_qubits=num_qubits)
+    elif encoding.mapping is not None:
+        qubit_operator = encoding.mapping(fermion_operator)
+    else:
+        raise NotImplementedError(
+            f"The fermion encoding {encoding.name!r} cannot convert terms to Pauli strings.")
+    if not isinstance(qubit_operator, QubitOperator):
+        raise TypeError(
+            f"Fermion encoding {encoding.name!r} returned {type(qubit_operator).__name__}, "
+            "not an OpenFermion QubitOperator.")
+    return qubit_operator
+
+# -------------------------------------------------------------------------------------------------
+
+TERM_FAMILIES = ("pauli", "fermionic")
+
+def _sorting_sign(labels, descending=False):
+    """The sign of the permutation that sorts `labels` (ascending, or descending), e.g. (3, 0) -> -1."""
+    sign = 1
+    for i, x in enumerate(labels):
+        for y in labels[i + 1:]:
+            if (x < y) if descending else (x > y):
+                sign = -sign
+    return sign
+
+def _directed_word(coefficient, creators, annihilators):
+    """
+    Reduce `coefficient * a+_c0 a+_c1 ... a_a0 a_a1 ...` (as written) to canonical directed form.
+
+    Returns `(weight, occupied, create, annihilate)`, or None if the word is zero (a repeated
+    creator or annihilator).  A label that is both created and annihilated becomes a spectator
+    (`occupied`).  The tuples are ascending, as in `WeightedWord`: the word is written with `create`
+    ascending and `annihilate` descending, so swapping the tuples gives the reverse.  E.g. a+_0 a+_2 a_2 a_1 is `(1, (2,), (0,), (1,))` and a+_2 a+_0 a_2 a_1
+    is `(-1, (2,), (0,), (1,))`.
+    """
+    if len(set(creators)) < len(creators) or len(set(annihilators)) < len(annihilators):
+        return None
+    letters = [(p, True) for p in creators] + [(p, False) for p in annihilators]
+    occupied = []
+    for label in sorted(set(creators) & set(annihilators)):
+        i = letters.index((label, True))
+        j = letters.index((label, False))
+        # Move the annihilator next to its creator, then a+_p a_p is n_p, which commutes with the rest
+        if (j - i - 1) % 2:
+            coefficient = -coefficient
+        del letters[j], letters[i]
+        occupied.append(label)
+    create = tuple(p for p, is_create in letters if is_create)
+    annihilate = tuple(p for p, is_create in letters if not is_create)
+    coefficient *= _sorting_sign(create) * _sorting_sign(annihilate, descending=True)
+    return coefficient, tuple(sorted(occupied)), tuple(sorted(create)), tuple(sorted(annihilate))
+
+def _collect_directed_words(one_body, two_body):
+    """
+    The nonzero entries of the tensors reduced to directed words and summed per direction.
+
+    Returns a dict from `(occupied, create, annihilate)` to a pair `(forward, backward)`, where the
+    key has the smaller active tuple as `create` and `forward` and `backward` are the summed
+    weights of that word and its reverse.  Entries are read once, in written order
+    (`one_body[p,q]` is a+_p a_q, `two_body[p,q,r,s]` is a+_p a+_q a_r a_s); the dict keeps the
+    order of first appearance.
+    """
+    collected = {}
+    def add(weight, creators, annihilators):
+        word = _directed_word(weight, creators, annihilators)
+        if word is None:
+            return
+        weight, occupied, create, annihilate = word
+        if annihilate < create:
+            key, slot = (occupied, annihilate, create), 1
+        else:
+            key, slot = (occupied, create, annihilate), 0
+        pair = list(collected.get(key, (0, 0)))
+        pair[slot] += weight
+        collected[key] = tuple(pair)
+    for p, q in np.argwhere(one_body != 0):
+        add(complex(one_body[p, q]), (int(p),), (int(q),))
+    for p, q, r, s in np.argwhere(two_body != 0):
+        add(complex(two_body[p, q, r, s]), (int(p), int(q)), (int(r), int(s)))
+    return collected
+
+def _fermionic_terms(constant, one_body, two_body, rtol=DEFAULT_RTOL, encoding="JW"):
+    """
+    Native fermionic terms for validated tensors: the constant, then one term per direction pair.
+
+    A transfer and its reverse must have conjugate weights (a Hermitian input), and one binomial
+    with g = (forward + conj(backward)) / 2 stands for both.  A diagonal weight (a spectator
+    product) must be real.  Both checks, and the dropping of a net weight of zero, use `rtol`
+    times the largest collected weight.  Raises ValueError naming the orbitals otherwise.  Every
+    term gets `encoding` ("JW", "BK" or a mapping function; see `FermionEncoding`).
+    """
+    num_qubits = one_body.shape[0]
+    collected = _collect_directed_words(one_body, two_body)
+    scale = max((abs(w) for pair in collected.values() for w in pair), default=0.0)
+    terms = list(monomial_term(num_qubits, (), constant))
+    for (occupied, create, annihilate), (forward, backward) in collected.items():
+        if not create:
+            if abs(forward.imag) > rtol * scale:
+                raise ValueError(
+                    f"Diagonal weight {forward} on orbitals {occupied} is not real, so the "
+                    f"Hamiltonian is not Hermitian.")
+            weight = forward.real
+            if abs(weight) > rtol * scale:
+                terms.extend(monomial_term(num_qubits, occupied, weight, encoding))
+            continue
+        if abs(backward - forward.conjugate()) > rtol * scale:
+            raise ValueError(
+                f"Transfer create {create}, annihilate {annihilate}, occupied {occupied} has "
+                f"weight {forward} but its reverse has {backward}, not the conjugate, so the "
+                f"Hamiltonian is not Hermitian.")
+        amplitude = (forward + backward.conjugate()) / 2
+        if abs(amplitude) > rtol * scale:
+            terms.extend(hermitian_binomial_term(
+                num_qubits, create, annihilate, occupied, amplitude, encoding))
+    return terms
+
 # -------------------------------------------------------------------------------------------------
 
 def _combine_like_terms(terms, num_qubits):
@@ -77,12 +250,18 @@ def _combine_like_terms(terms, num_qubits):
     Validate `terms`, combine like terms, and return the result as a tuple.
 
     Raises TypeError if a term is not a `BaseTerm`, and ValueError if there are no terms, a term
-    has the wrong number of qubits, everything cancels, or only the identity remains.
+    has the wrong number of qubits, the terms share no term family (`shared_term_families`),
+    the fermionic terms use more than one encoding,
+    everything cancels, or only the identity remains.  Every term is checked before any are
+    combined, even if two would later cancel.
 
     Like terms (equal `operator_key()`) are summed with `combine_with`, and the sum takes the place
     of the first of them.  A sum is dropped if its spectral norm is at most `DEFAULT_RTOL` times
-    the largest norm among the terms that went into it, so +P and -P cancel up to round-off.  The
-    `IdentityTerm`, if any, goes first.  See `Hamiltonian.__init__` for the user-facing rules.
+    the largest norm among the terms that went into it, so +P and -P cancel up to round-off.  A
+    non-identity term whose `combine_with` returns an `IdentityTerm` (exact cancellation) leaves its
+    group empty, still at its first position with its largest norm; the next like term restarts the
+    sum, so A, -A, A gives A.  An empty group at the end is dropped.  The `IdentityTerm`, if any,
+    goes first.  See `Hamiltonian.__init__` for the user-facing rules.
     """
     terms = list(terms)
     if not terms:
@@ -98,22 +277,37 @@ def _combine_like_terms(terms, num_qubits):
         if term.num_qubits() != num_qubits:
             raise ValueError(f"Mismatch in number of qubits.  Term {term} has "
                              f"{term.num_qubits()} qubits but should have {num_qubits}.")
+    # All terms must share a family, even a term that later cancels
+    shared_term_families(terms)
+    # The native terms of one register must share one encoding
+    encodings = {term.encoding for term in terms if isinstance(term, FermionicTerm)}
+    if len(encodings) > 1:
+        raise ValueError(f"Fermionic terms in one Hamiltonian must share a fermion encoding, "
+                         f"got {sorted(str(e) for e in encodings)}.")
     # Group like terms.  `groups` is a dict (insertion-ordered, so a group stays where its first
-    # term was): operator key -> (combined term so far, largest spectral norm among its inputs).
+    # term was): operator key -> (combined term so far or None if it cancelled exactly, largest
+    # spectral norm among its inputs).
     groups = {}
     for term in terms:
         key = term.operator_key()
         norm = term.spectral_norm()
         if key in groups:
             combined, max_norm = groups[key]
-            groups[key] = (combined.combine_with(term), max(max_norm, norm))
+            max_norm = max(max_norm, norm)
+            if combined is None:
+                groups[key] = (term, max_norm)
+            else:
+                result = combined.combine_with(term)
+                # A non-identity key that combines to an identity is an exact cancellation
+                cancelled = isinstance(result, IdentityTerm) and not isinstance(term, IdentityTerm)
+                groups[key] = (None if cancelled else result, max_norm)
         else:
             groups[key] = (term, norm)
     # Drop groups that cancelled.  The tolerance is relative to the largest input, so exact
     # cancellation (up to round-off) is dropped but a small real remainder is kept, as in
     # 1e6 - 1e6 + 1.
     kept = [combined for combined, max_norm in groups.values()
-            if combined.spectral_norm() > DEFAULT_RTOL * max_norm]
+            if combined is not None and combined.spectral_norm() > DEFAULT_RTOL * max_norm]
     # The identity commutes with everything, so move it to the front.
     identities = [term for term in kept if isinstance(term, IdentityTerm)]
     others = [term for term in kept if not isinstance(term, IdentityTerm)]
@@ -208,6 +402,69 @@ class Hamiltonian:
     #       handle and what it needs, should choose between the dense and matrix-free versions;
     #       the Hamiltonian should not decide for it.
 
+    @staticmethod
+    def _termwise_spectrum_bounds(terms):
+        """The midpoint/half-width interval and diagnostic data for already-combined `terms`."""
+        # The midpoint and half-width are defined only for Hermitian terms, and the interval
+        # arithmetic assumes Hermitian terms, which Trotterization requires of every term anyway.
+        for term in terms:
+            if not term.is_hermitian():
+                raise ValueError(
+                    f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
+        identity_coefficient = 0.0
+        non_identity_terms = []
+        for term in terms:
+            if isinstance(term, IdentityTerm):
+                identity_coefficient = term.coefficient
+            else:
+                non_identity_terms.append(term)
+        K = math.fsum(term.spectral_norm() for term in non_identity_terms)
+        M = math.fsum(term.spectral_midpoint() for term in non_identity_terms)
+        W = math.fsum(term.spectral_half_width() for term in non_identity_terms)
+        return (identity_coefficient + M - W, identity_coefficient + M + W,
+                len(non_identity_terms), identity_coefficient, K)
+
+    @staticmethod
+    def _log_termwise_spectrum_bounds(label, bounds):
+        """Log one termwise spectrum interval and its looser norm interval at verbose level."""
+        lo, hi, num_terms, identity_coefficient, K = bounds
+        logger.verbose(f"-- {label} number of terms after combining like terms = {num_terms}")
+        logger.verbose(f"-- {label} identity coefficient = {identity_coefficient}")
+        # The norm interval always contains this one, so it is only logged.
+        logger.verbose(
+            f"-- {label} norm bounds = "
+            f"[{identity_coefficient - K}, {identity_coefficient + K}]")
+        logger.verbose(f"-- {label} midpoint/half-width bounds = [{lo}, {hi}]")
+
+    @staticmethod
+    def _intersect_spectrum_bounds(left, right):
+        """Return the intersection of two certified intervals, rejecting an inconsistent pair."""
+        left_lo, left_hi = left
+        right_lo, right_hi = right
+        for name, lo, hi in (("left", left_lo, left_hi), ("right", right_lo, right_hi)):
+            if not np.isfinite(lo) or not np.isfinite(hi) or lo > hi:
+                raise ValueError(f"The {name} spectrum bounds are not a finite interval: [{lo}, {hi}].")
+        lo, hi = max(left_lo, right_lo), min(left_hi, right_hi)
+        if lo <= hi:
+            return lo, hi
+
+        # `fsum` makes a numerical disagreement very unlikely, but neither this code nor the
+        # OpenFermion transform uses directed rounding.  Treat a few ulps as a rounding guard:
+        # intersect the correspondingly outward-expanded intervals, and make the event visible.
+        scale = max(1.0, abs(left_lo), abs(left_hi), abs(right_lo), abs(right_hi))
+        guard = 32 * np.finfo(float).eps * scale
+        if lo - hi <= guard:
+            logger.warning(
+                "Fermionic and Pauli-string spectrum bounds miss by %g, within the numerical "
+                "guard %g; returning their outward-guarded intersection.", lo - hi, guard)
+            return lo - guard, hi + guard
+
+        # Correct bounds for one Hamiltonian must overlap.  Do not silently return a union or a
+        # midpoint: either would hide a conversion/bounding bug and could cease to be a bound.
+        raise ValueError(
+            "The fermionic and Pauli-string spectrum bounds do not overlap: "
+            f"[{left_lo}, {left_hi}] and [{right_lo}, {right_hi}].")
+
     def compute_spectrum_bounds(self):
         """
         An interval (lo, hi) guaranteed to contain every eigenvalue of the Hamiltonian.
@@ -218,38 +475,41 @@ class Hamiltonian:
         eigenvalue lies in both
             [c - K, c + K]   and   [c + M - W, c + M + W].
         The second interval is never wider than the first, and equals it when every term has a
-        symmetric spectrum (such as a Pauli string), so the second is the one returned.  The first
-        is only logged, for comparison.  The identity coefficient c is not changed by the midpoint
-        shift: the shift is only used inside this computation.
+        symmetric spectrum (such as a Pauli string), so the second is the termwise interval.
+
+        For a Pauli Hamiltonian that interval is returned directly.  For a native fermionic
+        Hamiltonian, the method also maps the *combined sum* of its fermionic terms to Pauli
+        strings, combines like strings, computes the Pauli interval, and returns the intersection
+        of the two certified intervals.  The native terms themselves are not changed.
 
         The constructor has already combined like terms, so +P and -P have cancelled and do not
-        both add to K.
-        Raises ValueError if any term is not Hermitian.
+        both add to K.  Raises ValueError if any term is not Hermitian, or if the two purported
+        bounds of a native fermionic Hamiltonian do not overlap.
         """
-        # The midpoint and half-width are defined only for Hermitian terms, and the interval
-        # arithmetic assumes Hermitian terms, which Trotterization requires of every term anyway.
-        for term in self._terms:
-            if not term.is_hermitian():
-                raise ValueError(
-                    f"Cannot bound the spectrum because term {term!r} is not Hermitian.")
-        identity_coefficient = 0.0
-        terms = []
-        for term in self._terms:
-            if isinstance(term, IdentityTerm):
-                identity_coefficient = term.coefficient
-            else:
-                terms.append(term)
-        K = sum(term.spectral_norm() for term in terms)
-        M = sum(term.spectral_midpoint() for term in terms)
-        W = sum(term.spectral_half_width() for term in terms)
-        logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
-        logger.verbose(f"-- identity coefficient = {identity_coefficient}")
-        # The norm interval always contains this one, so it is only logged.
-        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, {identity_coefficient + K}]")
-        lo = identity_coefficient + M - W
-        hi = identity_coefficient + M + W
-        logger.verbose(f"-- midpoint/half-width bounds = [{lo}, {hi}]")
-        return lo, hi
+        native_bounds = self._termwise_spectrum_bounds(self._terms)
+        is_native_fermionic = (
+            any(isinstance(term, FermionicTerm) for term in self._terms)
+            and all(isinstance(term, (FermionicTerm, IdentityTerm)) for term in self._terms)
+        )
+        if not is_native_fermionic:
+            self._log_termwise_spectrum_bounds("Pauli-string", native_bounds)
+            return native_bounds[:2]
+
+        self._log_termwise_spectrum_bounds("fermionic-operator", native_bounds)
+        fermionic_bounds = native_bounds[:2]
+        logger.info(f"-- fermionic-operator eigenenergy bounds = {fermionic_bounds}")
+
+        qubit_operator = _fermionic_terms_to_qubit_operator(self._terms)
+        pauli_hamiltonian = Hamiltonian.from_pauli_strings(
+            real_pauli_coefficients(qubit_operator.terms), self._num_qubits)
+        pauli_bounds_data = self._termwise_spectrum_bounds(pauli_hamiltonian.terms())
+        self._log_termwise_spectrum_bounds("converted Pauli-string", pauli_bounds_data)
+        pauli_bounds = pauli_bounds_data[:2]
+        logger.info(f"-- converted Pauli-string eigenenergy bounds = {pauli_bounds}")
+
+        intersection = self._intersect_spectrum_bounds(fermionic_bounds, pauli_bounds)
+        logger.info(f"-- intersected eigenenergy bounds = {intersection}")
+        return intersection
 
     def compute_initial_energy_bounds(
             self,
@@ -279,17 +539,37 @@ class Hamiltonian:
         # from here we assume that pauli_strings is a collection of (pauli string, coefficient)
         return cls([pauli_term(ps, c, num_qubits) for ps, c in pauli_strings], num_qubits)
     @classmethod
-    def from_fermionic_second_quantization(cls, constant, one_body, two_body, fermion_mapping):
+    def from_fermionic_second_quantization(
+            cls, constant, one_body, two_body, fermion_mapping, *, term_family="pauli"):
         """
         Construct a Hamiltonian from fermionic second-quantization tensors in the OpenFermion
         convention.  `fermion_mapping` is a name in `fermionic_mapping` or a callable that maps an
         InteractionOperator to a QubitOperator.
+
+        `term_family` is "pauli" (the default: map to Pauli strings with `fermion_mapping`) or
+        "fermionic" (native terms: one `IdentityTerm` for the constant, then monomials and Hermitian
+        binomials, in order of first appearance in the tensors).  Native terms use the
+        occupation basis; `fermion_mapping` ("JW", "BK" or a callable) becomes the terms'
+        `encoding`, which their matrices and circuits use (a callable has neither; see
+        `FermionEncoding`).  Either way the validated InteractionOperator is kept as the core
+        operator.
         """
+        if term_family not in TERM_FAMILIES:
+            raise ValueError(
+                f"term_family must be one of {TERM_FAMILIES}, got {term_family!r}.")
         constant, _ = _validate_fermionic_tensors(constant, one_body, two_body)
-        if isinstance(fermion_mapping, str):
+        if term_family == "fermionic":
+            if isinstance(fermion_mapping, str) and fermion_mapping not in fermionic_mapping:
+                raise ValueError(f"Unknown fermion mapping {fermion_mapping!r}; "
+                                 f"expected one of {tuple(fermionic_mapping)}.")
+        elif isinstance(fermion_mapping, str):
             fermion_mapping = fermionic_mapping[fermion_mapping]
         operator = InteractionOperator(constant, one_body, two_body)
-        terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
+        if term_family == "fermionic":
+            terms = _fermionic_terms(constant, np.asarray(one_body), np.asarray(two_body),
+                                     encoding=as_encoding(fermion_mapping))
+        else:
+            terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
         return cls(terms, operator.n_qubits, core_operator=operator)
     @classmethod
     def from_fermion_boson_second_quantization(
@@ -348,17 +628,38 @@ def _convert_to_openfermion(f1in, f2in, integral_convention):
 
 # -------------------------------------------------------------------------------------------------
 
+def _term_family_setting(config_hamiltonian):
+    """The user's `term_family`, or "pauli" when unset.  An unknown value is an error, so the
+    mixed fermion-boson branch cannot ignore it."""
+    term_family = config_hamiltonian.term_family
+    if term_family is None:
+        return "pauli"
+    if term_family not in TERM_FAMILIES:
+        raise ValueError(f"term_family must be one of {TERM_FAMILIES}, got {term_family!r}.")
+    return term_family
+
 def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral_convention="openfermion"):
     f1, f2 = _convert_to_openfermion(f1, f2, integral_convention)
     fermion_mapping = config_hamiltonian.fermion_to_qubit_transform
+    term_family = _term_family_setting(config_hamiltonian)
     if bs is None and fb is None:
         # pure-fermion case
-        H = Hamiltonian.from_fermionic_second_quantization(f0, f1, f2, fermion_mapping)
-        logger.info(f"Fermionic second-quantization Hamiltonian uses {H.num_qubits()} qubits.")
-        logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+        H = Hamiltonian.from_fermionic_second_quantization(
+            f0, f1, f2, fermion_mapping, term_family=term_family)
+        logger.info(f"Fermionic second-quantization Hamiltonian uses term family \"{term_family}\" "
+                    f"and {H.num_qubits()} qubits.")
+        if term_family == "pauli":
+            logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+        else:
+            logger.info(f"Native fermionic terms use the {as_encoding(fermion_mapping)} "
+                        f"encoding for matrices and circuits.")
         return H
     else:
         # mixed fermion-boson case (currently no pure-boson case)
+        if term_family == "fermionic":
+            raise ValueError(
+                "term_family=\"fermionic\" is not supported for mixed fermion-boson input. "
+                "Use term_family=\"pauli\", or remove the bosonic terms.")
         if bs is None or fb is None:
             raise ValueError(
                     "Second-quantization Hamiltonians with bosons must provide both the "

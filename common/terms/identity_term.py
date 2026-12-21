@@ -27,6 +27,7 @@ class IdentityTerm(BaseTerm):
     """
 
     key_rank = 0
+    term_families = None   # the identity belongs to every family
 
     _num_qubits: int
     coefficient: float
