@@ -140,20 +140,20 @@ def build_qpe_qualtran_textbook(
     #       from O(2^m) to O(m^2) or even O(m log m) with a faster approximate iQFT).  We'll need
     #       to look into whether or not TextbookQPE already accounts for this, whether or not we're
     #       getting this improvement, and how we could ensure that we do get this improvement.
-    # https://qualtran.readthedocs.io/en/latest/bloqs/phase_estimation/text_book_qpe.html#cost-of-textbookqpe
+    # Qualtran docs, bloqs/phase_estimation/text_book_qpe.html, "Cost of TextbookQPE" section
     #       -- U^{2^i} is implemented through cirq.pow:
-    #          https://github.com/quantumlib/Qualtran/blob/main/qualtran/bloqs/phase_estimation/text_book_qpe.py#L180C23-L180C25: 
+    #          Qualtran repo, qualtran/bloqs/phase_estimation/text_book_qpe.py (main), line 180
     #       -- cirq.pow will look for U.__pow__ and use that if available; otherwise it will use
     #          some default (I didn't yet read that far):
-    #          https://github.com/quantumlib/Cirq/blob/v1.5.0/cirq-core/cirq/protocols/pow_protocol.py#L79
+    #          Cirq repo, cirq-core/cirq/protocols/pow_protocol.py (v1.5.0), line 79
     #       -- So long as we implement `unitary` so that it has a `__pow__` method, then we get the
     #          fast-forwarding improvement.
     #       -- Does pyLIQTR's implementation(s) of QPE get the same enhancement?
     #          -- It looks like pyLIQTR eventually gets down to OpenFermion, which builds on a base
-    #             class that does implement __pow__: https://github.com/quantumlib/OpenFermion/blob/master/src/openfermion/ops/operators/symbolic_operator.py#L577
+    #             class that does implement __pow__: OpenFermion repo (master),
+    #             src/openfermion/ops/operators/symbolic_operator.py, line 577
     #          -- pyLIQTR _may_ be getting the fast-forward behavior when using Trotterization and
-    #             generating the algorithm:
-    #             https://github.com/quantumlib/OpenFermion/blob/master/src/openfermion/ops/operators/symbolic_operator.py#L577
+    #             generating the algorithm: same OpenFermion file, line 577
     #          -- When using an arbitrary unitary, pyLIQTR appears to just add the unitary 2^i
     #             times, so it probably is not getting the fast-forward behavior.
     #          -- It doesn't appear that PhaseEstimation is using the _t_complexity_ protocol, so
@@ -170,7 +170,7 @@ def build_qpe_qualtran_textbook(
 
     # TODO: This uses the default QFT (QFTTextBook(self.m_bits).adjoint()), but we could make it a
     #       user-configurable setting to switch to other iQFT implementations.  See also
-    #       https://qualtran.readthedocs.io/en/latest/bloqs/phase_estimation/text_book_qpe.html#cost-of-textbookqpe
+    #       Qualtran docs, bloqs/phase_estimation/text_book_qpe.html, "Cost of TextbookQPE" section
     # TODO: This uses the "textbook" state initialization for the phase qubits.  There are other
     #       options, including KaiserWindowState and LPResourceState.  The KaiserWindowState was
     #       added after the version of Qualtran that I'm currently using (0.4.0), but later
@@ -329,7 +329,8 @@ def check_controlled_power_method(config_algorithm: AlgorithmConfiguration, unit
         if not hasattr(unitary, "sign_controlled"):
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" needs the flattened "
-                f"Trotterization, not {type(unitary).__name__}. Use unitary.encode_ramped_trotter.")
+                f"Trotterization, not {type(unitary).__name__}. "
+                "Use unitary.encode_ramped_trotter.")
         if getattr(unitary, "controlled_rotation_method", None) == "ancilla":
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" controls no rotation, so it "
@@ -364,11 +365,13 @@ def check_algorithm_settings(config_algorithm: AlgorithmConfiguration, unitary=N
             f"\"{config_algorithm.method}\".")
     if len(values) == 0:
         raise ValueError(
-            "algorithm.control_values is empty; use the \"time evolution\" method for no controls.")
+            "algorithm.control_values is empty; use the \"time evolution\" method for no "
+            "controls.")
     if len(values) > 1 and unitary is not None and not hasattr(unitary, "multi_control_method"):
         raise ValueError(
-            f"algorithm.control_values asks for {len(values)} controls, which {type(unitary).__name__} "
-            "doesn't support. Use the flattened Trotterization (unitary.encode_ramped_trotter).")
+            f"algorithm.control_values asks for {len(values)} controls, which "
+            f"{type(unitary).__name__} doesn't support. Use the flattened Trotterization "
+            "(unitary.encode_ramped_trotter).")
 
 # -------------------------------------------------------------------------------------------------
 
