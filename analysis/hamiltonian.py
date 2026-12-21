@@ -131,6 +131,7 @@ class Hamiltonian:
     (such as `compute_spectrum_bounds`) additionally need every individual term to be Hermitian and
     raise ValueError otherwise.
     """
+
     def __init__(self, terms, num_qubits, core_operator=None):
         """
         Construct a Hamiltonian from a collection of terms and a number of qubits (optionally also
@@ -144,16 +145,19 @@ class Hamiltonian:
         self._terms = _combine_like_terms(terms, num_qubits)
         self._num_qubits = num_qubits
         self._core_operator = core_operator
+
     def num_qubits(self):
         """
         The number of qubits that this Hamiltonian operates on.
         """
         return self._num_qubits
+
     def terms(self):
         """
         Returns the terms in the Hamiltonian as a tuple, in order.
         """
         return self._terms
+
     def core_operator(self):
         """
         Returns the core operator, which may be needed by downstream algorithms (such as block
@@ -164,6 +168,7 @@ class Hamiltonian:
                 "This Hamiltonian was not generated with a core operator, so requesting the core "
                 "operator is an invalid operation.")
         return self._core_operator
+
     def to_pauli_strings(self):
         # TODO: This is a temporary bridge method to be removed once Pauli-based analyses
         #       (eigenvalue bounds, nested-commutator bounds, etc) are updated to use the term
@@ -181,6 +186,7 @@ class Hamiltonian:
             for pstr, coeff in term_dict.items():
                 pauli_strings[pstr] = pauli_strings.get(pstr, 0) + coeff
         return pauli_strings
+
     def to_dense_matrix(self):
         """
         The sum of the terms as a dense 2^n x 2^n complex matrix, n = `num_qubits()`.
@@ -268,12 +274,18 @@ class Hamiltonian:
         Ehi1 = require_real_scalar("upper energy bound", Ehi1)
         logger.verbose(f"-- initial bounds = [{Elo1}, {Ehi1})")
         return (Elo1, Ehi1)
+
     @classmethod
     def from_pauli_strings(cls, pauli_strings, num_qubits):
+        """
+        Construct a Hamiltonian from (Pauli string, coefficient) pairs, given as a dict or an
+        iterable of pairs.
+        """
         if isinstance(pauli_strings, dict):
             return cls.from_pauli_strings(pauli_strings.items(), num_qubits)
         # from here we assume that pauli_strings is a collection of (pauli string, coefficient)
         return cls([pauli_term(ps, c, num_qubits) for ps, c in pauli_strings], num_qubits)
+
     @classmethod
     def from_fermionic_second_quantization(cls, constant, one_body, two_body, fermion_mapping):
         """
@@ -287,6 +299,7 @@ class Hamiltonian:
         operator = InteractionOperator(constant, one_body, two_body)
         terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
         return cls(terms, operator.n_qubits, core_operator=operator)
+
     @classmethod
     def from_fermion_boson_second_quantization(
             cls, constant, one_body, two_body, boson_number_coefficient, interaction,
@@ -437,7 +450,7 @@ def load_numpy(config_hamiltonian: HamiltonianConfiguration):
 def load_fci(config_hamiltonian: HamiltonianConfiguration):
     filename = config_hamiltonian.filename
     logger.info(f"Loading second-quantization Hamiltonian from file \"{filename}\".")
-    logger.info(f"Ignoring integral_convention field and using chemist_spatial.")
+    logger.info("Ignoring integral_convention field and using chemist_spatial.")
     data = tools.fcidump.read(filename)
 
     n = data['NORB']
@@ -631,12 +644,9 @@ def _read_pauli_json(filename):
         coefficient = term["coeff"]
 
         # Convert to complex for validation
-        if isinstance(coefficient, (int, float)):
-            coefficient = complex(coefficient)
-        elif isinstance(coefficient, complex):
-            pass
-        else:
+        if not isinstance(coefficient, (int, float, complex)):
             raise ValueError(f"Coefficient must be numeric, got {type(coefficient)}.")
+        coefficient = complex(coefficient)
 
         pauli_dict[sparse_pauli] = coefficient
 
