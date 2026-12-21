@@ -257,10 +257,12 @@ class Hamiltonian:
         Ehi1 = min(Ehi0, EhiU)
         logger.verbose(f"-- limited bounds = [{Elo1}, {Ehi1})")
         if config_hamiltonian.exact_energy_lower_bound:
-            assert config_hamiltonian.lower_bound is not None
+            if config_hamiltonian.lower_bound is None:
+                raise ValueError("exact_energy_lower_bound needs lower_bound to be set.")
             Elo1 = config_hamiltonian.lower_bound
         if config_hamiltonian.exact_energy_upper_bound:
-            assert config_hamiltonian.upper_bound is not None
+            if config_hamiltonian.upper_bound is None:
+                raise ValueError("exact_energy_upper_bound needs upper_bound to be set.")
             Ehi1 = config_hamiltonian.upper_bound
         Elo1 = require_real_scalar("lower energy bound", Elo1)
         Ehi1 = require_real_scalar("upper energy bound", Ehi1)
