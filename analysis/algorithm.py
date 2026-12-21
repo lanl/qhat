@@ -497,3 +497,43 @@ def qpe_energy_window(config_algorithm: AlgorithmConfiguration, Elo, Ehi, margin
     lo, hi = middle - width / 2, middle + width / 2
     logger.verbose(f"-- P0 = {P0} bits of {dE} each, window = [{lo}, {hi})")
     return (lo, hi)
+
+def compute_trotter_parameters(config_hamiltonian, config_unitary, config_algorithm,
+                               physical_hamiltonian):
+    """Evolution time t/hbar and QPE energy window for ramped Trotterization, or (None, None).
+
+    The window is the spectrum bounds widened by the error margin (see `qpe_energy_window`), and
+    t = 2 pi / (hi - lo) maps one full phase turn onto it.  A user timestep overrides t.  For
+    example, bounds [-1, 1] with margin 0.1 and no energy_error give the window [-1.1, 1.1) and
+    t = 2 pi / 2.2.
+    """
+    if config_unitary.method != "ramped trotter":
+        return None, None
+
+    # first-pass computation of energy bounds
+    Elo1, Ehi1 = physical_hamiltonian.compute_initial_energy_bounds(config_hamiltonian)
+
+    margin = qpe_energy_margin(config_unitary, config_algorithm)
+    Elo, Ehi = qpe_energy_window(config_algorithm, Elo1, Ehi1, margin)
+    tevol_hbar = 2 * math.pi / (Ehi - Elo)
+    energy_window = (Elo, Ehi)
+    logger.verbose(f"-- QPE energy window = [{Elo}, {Ehi}), midpoint = {(Elo + Ehi) / 2}")
+    logger.verbose(f"-- energy window margin = {margin} on each side")
+    logger.verbose(f"-- recommended evolution time = {tevol_hbar} * hbar")
+
+    # check for user-defined timestep
+    if config_unitary.timestep is not None:
+        tevol_hbar = config_unitary.timestep
+        logger.verbose(f"-- user timestep override = {tevol_hbar} * hbar")
+
+    tevol_hbar = require_real_scalar("evolution time t/hbar", tevol_hbar)
+    if tevol_hbar <= 0:
+        raise ValueError(f"Evolution time t/hbar must be positive, got {tevol_hbar}.")
+    logger.verbose(f"-- evolution time used = {tevol_hbar} * hbar")
+    if tevol_hbar * (Ehi - Elo) > 2 * math.pi * (1 + 1e-12):
+        logger.warning(
+            f"Evolution time t/hbar = {tevol_hbar} maps the energy window [{Elo}, {Ehi}) onto "
+            f"more than one phase turn: energies more than pi/t = {math.pi / tevol_hbar} from "
+            f"its midpoint alias.")
+
+    return tevol_hbar, energy_window
