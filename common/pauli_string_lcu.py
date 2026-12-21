@@ -70,6 +70,11 @@ class PauliStringLCU(LCUBlockEncoding):
                           probability_epsilon=eps,
                       )
 
+        else:
+            raise ValueError(
+                f"Unsupported prepare_type {prepare_type!r} for PauliStringLCU; only 'AS' is "
+                "implemented.")
+
         super().__init__(
             alpha=alpha, epsilon=eps,
             select=select, prepare=prepare
