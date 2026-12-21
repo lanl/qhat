@@ -404,16 +404,16 @@ def load_hdf5(config_hamiltonian: HamiltonianConfiguration):
     integral = config_hamiltonian.integral_convention
     logger.info(f"Loading second-quantization Hamiltonian from HDF5 file \"{filename}\".")
     logger.info(f"Using integral_convention field '{integral}'")
-    data = h5py.File(filename)
-    f0 = 0      # Currently don't support constant terms in HDF5
-    dset1 = _get_any_of(data, ["one_body_integrals", "1e"])
-    dset2 = _get_any_of(data, ["two_body_integrals", "2e"])
-    # convert HDF5 datasets to numpy arrays
-    f1 = np.array(dset1, dtype='float64')
-    f2 = np.array(dset2, dtype='float64')
-    bs = None   # Currently don't support bosons in HDF5
-    fb = None   # Currently don't support bosons in HDF5
-    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
+    with h5py.File(filename) as data:
+        f0 = 0      # Currently don't support constant terms in HDF5
+        dset1 = _get_any_of(data, ["one_body_integrals", "1e"])
+        dset2 = _get_any_of(data, ["two_body_integrals", "2e"])
+        # convert HDF5 datasets to numpy arrays
+        f1 = np.array(dset1, dtype='float64')
+        f2 = np.array(dset2, dtype='float64')
+        bs = None   # Currently don't support bosons in HDF5
+        fb = None   # Currently don't support bosons in HDF5
+        return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
 
 # -------------------------------------------------------------------------------------------------
 
@@ -422,13 +422,13 @@ def load_numpy(config_hamiltonian: HamiltonianConfiguration):
     integral = config_hamiltonian.integral_convention
     logger.info(f"Loading second-quantization Hamiltonian from file \"{filename}\".")
     logger.info(f"Using integral_convention field '{integral}'")
-    data = np.load(filename)
-    f0 = _get_any_of(data, ["constant", "ecore"], as_scalar=True, default=0.0)
-    f1 = _get_any_of(data, ["one_body", "h1e"])
-    f2 = _get_any_of(data, ["two_body", "eri"])
-    bs = _get_any_of(data, ["bosonic_scalar"], default=None)
-    fb = _get_any_of(data, ["fb_interaction"], default=None)
-    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
+    with np.load(filename) as data:
+        f0 = _get_any_of(data, ["constant", "ecore"], as_scalar=True, default=0.0)
+        f1 = _get_any_of(data, ["one_body", "h1e"])
+        f2 = _get_any_of(data, ["two_body", "eri"])
+        bs = _get_any_of(data, ["bosonic_scalar"], default=None)
+        fb = _get_any_of(data, ["fb_interaction"], default=None)
+        return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
 
 # -------------------------------------------------------------------------------------------------
 
