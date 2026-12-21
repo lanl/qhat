@@ -331,6 +331,28 @@ class Hamiltonian:
 
 # -------------------------------------------------------------------------------------------------
 
+_no_argument = object()
+
+def _get_any_of(data: Mapping[str, np.ndarray], keys: list[str], as_scalar: bool = False,
+                default: Any = _no_argument) -> Any:
+    """Return data[k] for any k in keys for which that value is defined.
+    Raise KeyError on failure unless a default value is provided.  If
+    as_scalar is True, extract a scalar from a 0-D array."""
+
+    # Try each key in turn.
+    for k in keys:
+        try:
+            v = data[k]
+            return v[()] if as_scalar else v
+        except KeyError:
+            pass
+
+    # No keys were found.  Return None if the value is optional, otherwise
+    # a KeyError.
+    if default is not _no_argument:
+        return default
+    raise KeyError(f"failed to find any of the keys {keys}")
+
 def _convert_to_openfermion(f1in, f2in, integral_convention):
     if integral_convention == "openfermion":
         # no conversion needed
@@ -399,30 +421,6 @@ def load_hdf5(config_hamiltonian: HamiltonianConfiguration):
     bs = None   # Currently don't support bosons in HDF5
     fb = None   # Currently don't support bosons in HDF5
     return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
-
-# -------------------------------------------------------------------------------------------------
-
-_no_argument = object()
-
-def _get_any_of(data: Mapping[str, np.ndarray], keys: list[str], as_scalar: bool = False,
-                default: Any = _no_argument) -> Any:
-    """Return data[k] for any k in keys for which that value is defined.
-    Raise KeyError on failure unless a default value is provided.  If
-    as_scalar is True, extract a scalar from a 0-D array."""
-
-    # Try each key in turn.
-    for k in keys:
-        try:
-            v = data[k]
-            return v[()] if as_scalar else v
-        except KeyError:
-            pass
-
-    # No keys were found.  Return None if the value is optional, otherwise
-    # a KeyError.
-    if default is not _no_argument:
-        return default
-    raise KeyError(f"failed to find any of the keys {keys}")
 
 # -------------------------------------------------------------------------------------------------
 
