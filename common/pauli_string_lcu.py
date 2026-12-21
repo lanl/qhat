@@ -17,9 +17,17 @@ from pyLIQTR.BlockEncodings.PauliStringLCU import PauliStringLCU as PyLIQTRPauli
 
 # -------------------------------------------------------------------------------------------------
 
+def _require_energy_error(energy_error):
+    if energy_error is None:
+        raise ValueError(
+            "The Pauli LCU block encoding needs energy_error (set unitary.energy_error in the "
+            "configuration), because it sets the precision of the alias sampling.")
+
 class PauliStringLCU(LCUBlockEncoding):
 
     def __init__(self, hamiltonian, prepare_type=None, energy_error=None, **kwargs):
+
+        _require_energy_error(energy_error)
 
         from qhat.common.terms.identity_term import IdentityTerm
         from qhat.common.terms.single_pauli_term import SinglePauliTerm
@@ -105,6 +113,7 @@ class PauliStringLCU(LCUBlockEncoding):
 class PyLIQTRPauliStringLCU(PyLIQTRPauliStringLCU_orig):
     # use energy_error to determine probability_eps
     def __init__(self,ProblemInstance, prepare_type=None, energy_error=None, **kwargs):
+        _require_energy_error(energy_error)
         alpha = ProblemInstance.get_alpha()
         n_terms = ProblemInstance.n_terms(VALID_ENCODINGS.PauliLCU)
         eps = energy_error / (2 * np.sqrt(2) * alpha * n_terms)
