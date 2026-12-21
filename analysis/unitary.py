@@ -385,14 +385,6 @@ def encode_as_unitary(
         return encode_pauli_lcu(config_unitary, hamiltonian)
     elif config_unitary.method.lower() in ("linear t", "linear-t", "lineart",):
         return encode_linear_t(config_unitary, hamiltonian)
-    elif config_unitary.method.lower() in ("first quantization",):
-        # TODO: This will be important for Marian's team.  Something is available in pyLIQTR, but
-        #       I've not yet looked to see how it works.
-        #       -- I'm not sure if it's correct to break first quantization out as a separate
-        #          encoding method.  I now suspect that it will probably be part of defining the
-        #          Hamiltonian, and then any Hamiltonian will be eligible for encoding to
-        #          unitaries.  But I've not confirmed this.
-        raise NotImplementedError()
     elif config_unitary.method.lower() in ("ramped trotter"):
         return encode_ramped_trotter(config_unitary, hamiltonian, tevol_hbar)
     elif config_unitary.method.lower() in ("qdrift",):
