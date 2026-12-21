@@ -559,6 +559,92 @@ def load_hamlib_hdf5(config_hamiltonian: HamiltonianConfiguration):
 
 # -------------------------------------------------------------------------------------------------
 
+def _read_pauli_text(filename):
+    """
+    Read a text Pauli file into a {Pauli string: coefficient} dict and the number of qubits.
+    Lines are dense ("0.5 XZ") or sparse ("(0.5) [X0 Z1]").
+    """
+    fmt = None
+    numq = 0
+    pauli_dict = dict()
+    with open(filename, 'r') as file:
+        for line in file:
+            line = line.strip()
+            if not line or line[0] == "#":
+                continue
+            idx = line.find(' ')
+            coef_str = line[:idx].strip()
+            pauli = line[idx+1:].strip()
+            if pauli[0] == '[':
+                if fmt is not None and fmt != "sparse":
+                    raise ValueError("Inconsistent Pauli string file format.")
+                fmt = "sparse"
+                coefficient = complex(coef_str[1:-1])
+                if pauli[-1] == '+':
+                    pauli = pauli[:pauli.rfind(']')+1]
+                pauli = pauli[1:-1]
+                pauli_tokens = pauli.split()
+                sparse_pauli = tuple()
+                for token in pauli_tokens:
+                    op = token[0]
+                    idx = int(token[1:])
+                    numq = max(numq, idx+1)
+                    sparse_pauli = (*sparse_pauli, (idx, op))
+                pauli_dict[sparse_pauli] = coefficient
+            else:
+                if fmt is not None and fmt != "dense":
+                    raise ValueError("Inconsistent Pauli string file format.")
+                fmt = "dense"
+                coefficient = complex(coef_str)
+                if numq != 0 and len(pauli) != numq:
+                    raise ValueError("Inconsistent dense Pauli string length.")
+                numq = len(pauli)
+                pauli_dict[pauli] = coefficient
+    pauli_dict = real_pauli_file_coefficients(pauli_dict)
+    return pauli_dict, numq
+
+# -------------------------------------------------------------------------------------------------
+
+def _read_pauli_json(filename):
+    """
+    Read a JSON Pauli file into a {Pauli string: coefficient} dict and the number of qubits.
+    """
+    with open(filename, 'r') as file:
+        data = json.load(file)
+
+    # Validate structure
+    if "n_qubits" not in data:
+        raise ValueError("JSON Pauli file must contain 'n_qubits' field.")
+    if "terms" not in data:
+        raise ValueError("JSON Pauli file must contain 'terms' field.")
+
+    numq = data["n_qubits"]
+    pauli_dict = dict()
+
+    for term in data["terms"]:
+        if "ops" not in term or "coeff" not in term:
+            raise ValueError("Each term must have 'ops' and 'coeff' fields.")
+
+        # Convert ops list to sparse tuple format
+        # ops is list of [index, operator] pairs
+        sparse_pauli = tuple((idx, op) for idx, op in term["ops"])
+        coefficient = term["coeff"]
+
+        # Convert to complex for validation
+        if isinstance(coefficient, (int, float)):
+            coefficient = complex(coefficient)
+        elif isinstance(coefficient, complex):
+            pass
+        else:
+            raise ValueError(f"Coefficient must be numeric, got {type(coefficient)}.")
+
+        pauli_dict[sparse_pauli] = coefficient
+
+    pauli_dict = real_pauli_file_coefficients(pauli_dict)
+    return pauli_dict, numq
+
+# -------------------------------------------------------------------------------------------------
+
 def load_pauli(config_hamiltonian: HamiltonianConfiguration):
     filename = config_hamiltonian.filename
     logger.info(f"Loading Pauli string Hamiltonian from file \"{filename}\".")
@@ -568,82 +654,14 @@ def load_pauli(config_hamiltonian: HamiltonianConfiguration):
     if extension in ["h5", "hdf5"]:
         return load_hamlib_hdf5(config_hamiltonian)
     elif extension in ["txt", "dat"]:
-        fmt = None
-        numq = 0
-        pauli_dict = dict()
-        with open(filename, 'r') as file:
-            for line in file:
-                line = line.strip()
-                if not line or line[0] == "#":
-                    continue
-                idx = line.find(' ')
-                coef_str = line[:idx].strip()
-                pauli = line[idx+1:].strip()
-                if pauli[0] == '[':
-                    if fmt is not None and fmt != "sparse":
-                        raise ValueError("Inconsistent Pauli string file format.")
-                    fmt = "sparse"
-                    coefficient = complex(coef_str[1:-1])
-                    if pauli[-1] == '+':
-                        pauli = pauli[:pauli.rfind(']')+1]
-                    pauli = pauli[1:-1]
-                    pauli_tokens = pauli.split()
-                    sparse_pauli = tuple()
-                    for token in pauli_tokens:
-                        op = token[0]
-                        idx = int(token[1:])
-                        numq = max(numq, idx+1)
-                        sparse_pauli = (*sparse_pauli, (idx, op))
-                    pauli_dict[sparse_pauli] = coefficient
-                else:
-                    if fmt is not None and fmt != "dense":
-                        raise ValueError("Inconsistent Pauli string file format.")
-                    fmt = "dense"
-                    coefficient = complex(coef_str)
-                    if numq != 0 and len(pauli) != numq:
-                        raise ValueError("Inconsistent dense Pauli string length.")
-                    numq = len(pauli)
-                    pauli_dict[pauli] = coefficient
-        pauli_dict = real_pauli_file_coefficients(pauli_dict)
-        return Hamiltonian.from_pauli_strings(pauli_dict, numq)
+        pauli_dict, numq = _read_pauli_text(filename)
     elif extension == "json":
-        with open(filename, 'r') as file:
-            data = json.load(file)
-
-        # Validate structure
-        if "n_qubits" not in data:
-            raise ValueError("JSON Pauli file must contain 'n_qubits' field.")
-        if "terms" not in data:
-            raise ValueError("JSON Pauli file must contain 'terms' field.")
-
-        numq = data["n_qubits"]
-        pauli_dict = dict()
-
-        for term in data["terms"]:
-            if "ops" not in term or "coeff" not in term:
-                raise ValueError("Each term must have 'ops' and 'coeff' fields.")
-
-            # Convert ops list to sparse tuple format
-            # ops is list of [index, operator] pairs
-            sparse_pauli = tuple((idx, op) for idx, op in term["ops"])
-            coefficient = term["coeff"]
-
-            # Convert to complex for validation
-            if isinstance(coefficient, (int, float)):
-                coefficient = complex(coefficient)
-            elif isinstance(coefficient, complex):
-                pass
-            else:
-                raise ValueError(f"Coefficient must be numeric, got {type(coefficient)}.")
-
-            pauli_dict[sparse_pauli] = coefficient
-
-        pauli_dict = real_pauli_file_coefficients(pauli_dict)
-
-        return Hamiltonian.from_pauli_strings(pauli_dict, numq)
+        pauli_dict, numq = _read_pauli_json(filename)
     else:
         raise ValueError(
             f"Invalid file extension for loading a Pauli string file: \"{extension}\".")
+
+    return Hamiltonian.from_pauli_strings(pauli_dict, numq)
 
 # -------------------------------------------------------------------------------------------------
 
