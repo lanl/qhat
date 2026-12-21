@@ -654,14 +654,7 @@ def load_pauli(config_hamiltonian: HamiltonianConfiguration):
 
 # -------------------------------------------------------------------------------------------------
 
-# TODO: Scott and I have both spent time chasing down the types of different things for a variety
-#       of reasons.  If we can get this code to the point where it always returns the same type
-#       regardless of the options passed in, then we should annotate the return type.  If it turns
-#       out multiple different Python types can be returned from this function because of reliance
-#       on duck typing, then any annotation would at best be a comment listing the different types,
-#       and that may or may not be as useful.
-#           `-> tuple[???,???]`
-def get_physical_hamiltonian(config_hamiltonian: HamiltonianConfiguration):
+def get_physical_hamiltonian(config_hamiltonian: HamiltonianConfiguration) -> Hamiltonian:
 
     logger.info("Beginning `get_physical_hamiltonian()` function.")
 
