@@ -5,7 +5,7 @@ import pytest
 
 from qhat.analysis.config_types import HamiltonianConfiguration
 from qhat.analysis.hamiltonian import Hamiltonian
-from qhat.analysis.ordering import reorder_paulis
+from qhat.analysis.ordering import reorder_terms
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm, pauli_term
 from .term_helpers import FakeNonHermitianTerm, FakeNumberTerm
@@ -115,9 +115,10 @@ class TestInitialEnergyBounds:
 
 
 def test_magnitude_ordering_follows_spectral_norm():
-    coefficients = {"ZI": 0.1, "XI": -2.0, "IZ": 1.5, "II": -0.7, "YY": 2.0}
-    ordered = reorder_paulis(coefficients, "magnitude")
-    expected = sorted(coefficients.items(), key=lambda item: abs(item[1]), reverse=True)
-    assert list(ordered.items()) == expected
-    norms = [pauli_term(s, c).spectral_norm() for s, c in ordered.items()]
+    terms = [pauli_term(s, c) for s, c in
+             [("ZI", 0.1), ("XI", -2.0), ("IZ", 1.5), ("II", -0.7), ("YY", 2.0)]]
+    ordered = reorder_terms(terms, "magnitude")
+    non_identity = [term for term in ordered if not isinstance(term, IdentityTerm)]
+    norms = [term.spectral_norm() for term in non_identity]
     assert norms == sorted(norms, reverse=True)
+    assert isinstance(ordered[-1], IdentityTerm)

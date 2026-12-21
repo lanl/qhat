@@ -247,6 +247,28 @@ supports
       in operation count varies depending on the Hamiltonian structure.
     - `False`: Keep all terms separate.  Gives the same gate counts as the removed original
       implementation.
+  - `ordering_method`: (Optional) The order of the Hamiltonian terms in the Trotter sequence:
+    - `None` (default): Keep the input order (works for any term type).
+    - `"magnitude"` / `"magnitude_descending"`: Largest terms first.
+    - `"magnitude_ascending"`: Smallest terms first.
+    - `"lexicographical"`: Sort by the terms' operator keys.
+    - `"group_evolve_greedy"`: Group mutually commuting terms (greedy graph coloring).
+    - `"group_evolve_xyz"`: Group terms by their X, then Y, then Z letter; only for single Pauli
+      strings whose non-identity letters are all the same kind (such as `XIX`).
+    - `"random"`: A uniformly random order, drawn from a seeded generator.  The same seed and input
+      order give the same ordering.
+
+    The identity term is always last (Trotterization applies it once, outside the sequence).  The
+    ordering is applied before the automatic step-count bounds, which depend on the order (the
+    second-order coefficient C2 does), so the bounds describe the circuit that is built.  A method
+    that does not support a term type (or an unknown method) raises an error; ties keep input order.
+
+    `ordering_seed`: (Optional) The non-negative integer seed for `ordering_method="random"`.  It is
+    only valid with `"random"`; giving it with another method raises an error.  If `"random"` is
+    used without a seed, QHAT chooses one and logs it, so the same ordering can be reproduced by
+    setting `ordering_seed` to the logged value.  The chosen seed is not written to the TOML file,
+    which records only the settings the user set.  Because the automatic step count depends on the
+    term order, different seeds can give different Trotter step counts.
   - `trotter_order`: (Optional) Explicitly specify which Trotter order to use:
     - `None` (default): Automatically select between first-order and second-order based on
       cost-effectiveness
