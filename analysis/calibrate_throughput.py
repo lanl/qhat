@@ -155,11 +155,14 @@ def run_calibration(N=50, num_runs=3):
     print("Replace THROUGHPUT_CONFIG with:\n")
     print("THROUGHPUT_CONFIG = {")
     if 'c1' in averages:
-        print(f"    'c1_samples_per_sec': {averages['c1']:.0f},   # Your hardware: {averages['c1']/1e6:.1f}M/s")
+        print(f"    'c1_samples_per_sec': {averages['c1']:.0f},   "
+              f"# Your hardware: {averages['c1']/1e6:.1f}M/s")
     if 'c21' in averages:
-        print(f"    'c21_samples_per_sec': {averages['c21']:.0f},  # Your hardware: {averages['c21']/1e6:.1f}M/s")
+        print(f"    'c21_samples_per_sec': {averages['c21']:.0f},  "
+              f"# Your hardware: {averages['c21']/1e6:.1f}M/s")
     if 'c22' in averages:
-        print(f"    'c22_samples_per_sec': {averages['c22']:.0f},  # Your hardware: {averages['c22']/1e6:.1f}M/s")
+        print(f"    'c22_samples_per_sec': {averages['c22']:.0f},  "
+              f"# Your hardware: {averages['c22']/1e6:.1f}M/s")
     print("}")
 
     print("\nOption 2: Override at runtime")

@@ -151,7 +151,8 @@ class TestDriverEndToEnd:
             'analysis.resource_estimator = ["qualtran", "pyliqtr"]\n')
         monkeypatch.setattr(sys, 'argv', ['driver.py', str(config_file)])
         driver.run()
-        return (tmp_path / "analysis.log").read_text(), list(tmp_path.glob("*.toml"))[0].read_text()
+        return ((tmp_path / "analysis.log").read_text(),
+                list(tmp_path.glob("*.toml"))[0].read_text())
 
     @staticmethod
     def t_counts(toml):

@@ -88,8 +88,8 @@ def log_qpe_energy_bin(config_algorithm: AlgorithmConfiguration, unitary, algori
     qubitized QPE maps phase to energy through alpha, and time evolution has no phase register.
     Returns the bin width, or None if nothing was logged.
 
-    Example: `-- QPE energy bin = 2 pi hbar / (t 2^P) = 0.0101 (t = 1.4036 hbar, P = 9 phase qubits;
-    algorithm.energy_error = 0.01)`
+    Example: `-- QPE energy bin = 2 pi hbar / (t 2^P) = 0.0101 (t = 1.4036 hbar,
+    P = 9 phase qubits; algorithm.energy_error = 0.01)`
     """
     if tevol_hbar is None or config_algorithm.method.lower() not in (
             "qpe: qualtran textbook", "qpe: qhat flexible"):

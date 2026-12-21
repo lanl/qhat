@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 # Matrix I/O Functions
 # =================================================================================================
 
-def _save_matrix_numpy(output_path, unitary_matrix, unitarity_error, matrix_norm, hermiticity_error):
+def _save_matrix_numpy(output_path, unitary_matrix, unitarity_error, matrix_norm,
+                       hermiticity_error):
     """Save matrix in NumPy .npz format with metadata."""
     metadata = {
         'matrix': unitary_matrix,
@@ -35,7 +36,8 @@ def _save_matrix_numpy(output_path, unitary_matrix, unitarity_error, matrix_norm
     np.savez(output_path, **metadata)
 
 
-def _save_matrix_hdf5(output_path, unitary_matrix, unitarity_error, matrix_norm, hermiticity_error):
+def _save_matrix_hdf5(output_path, unitary_matrix, unitarity_error, matrix_norm,
+                      hermiticity_error):
     """Save matrix in HDF5 format with metadata as attributes."""
     try:
         import h5py
@@ -54,7 +56,8 @@ def _save_matrix_hdf5(output_path, unitary_matrix, unitarity_error, matrix_norm,
             dset.attrs['matrix_norm'] = float(matrix_norm)
 
 
-def _save_matrix_text(output_path, unitary_matrix, unitarity_error, matrix_norm, hermiticity_error):
+def _save_matrix_text(output_path, unitary_matrix, unitarity_error, matrix_norm,
+                      hermiticity_error):
     """Save matrix in human-readable sparse text format (coordinate format).
 
     Only non-zero entries are written to save space. This is especially beneficial
@@ -135,7 +138,8 @@ def _get_matrix_format_from_extension(filename):
     return _get_format_from_extension(filename, extension_map, "matrix")
 
 
-def save_matrix(output_path, unitary_matrix, unitarity_error=None, matrix_norm=None, hermiticity_error=None):
+def save_matrix(output_path, unitary_matrix, unitarity_error=None, matrix_norm=None,
+                hermiticity_error=None):
     """
     Save matrix to file with automatic format detection.
 
@@ -219,7 +223,8 @@ def save_eigendecomposition(output_path, eigenenergies, eigenvectors, matrix_typ
         eigenvectors: 2D array where column i is the eigenvector for eigenenergy i (sorted)
         matrix_type: 'exact' or 'approximate'
         timestep: Time evolution parameter (required for approximate, None for exact)
-        unitary_eigenvalues: Optional, original complex unitary eigenvalues (for approximate only, debugging)
+        unitary_eigenvalues: Optional, original complex unitary eigenvalues
+            (for approximate only, debugging)
         eigenphases: Optional, eigenphases in [0, 2π) (for approximate only, debugging)
     """
     if not output_path.endswith('.npz'):

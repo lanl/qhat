@@ -26,7 +26,8 @@ TERMS = [("XZI", 1.0), ("ZIY", 0.7), ("YXX", 0.4)]
 def t_per_rotation(precision):
     """pyLIQTR's fit, with its seeded random offset."""
     random.seed(0)
-    return int(random.gauss(T_COUNT_SLOPE * np.log2(1 / precision) + T_COUNT_CONST, T_COUNT_STD_DEV))
+    return int(random.gauss(T_COUNT_SLOPE * np.log2(1 / precision) + T_COUNT_CONST,
+                            T_COUNT_STD_DEV))
 
 
 def trotter(steps=5):
@@ -152,7 +153,8 @@ def test_driver_uses_the_precision_setting(monkeypatch, tmp_path, setting, value
     config_file.write_text(
         f'general.output_directory = "{tmp_path}"\n'
         f'hamiltonian.load_pauli_strings("{data}")\n'
-        'unitary.encode_ramped_trotter(energy_error=1e-1, trotter_order="second order", trotter_steps=3)\n'
+        'unitary.encode_ramped_trotter(energy_error=1e-1, trotter_order="second order", '
+        'trotter_steps=3)\n'
         'algorithm.method = "QPE: QHAT flexible"\n'
         'algorithm.num_phase_qubits = 3\n'
         'analysis.resource_estimator = ["qualtran", "pyliqtr"]\n'

@@ -245,7 +245,8 @@ class Hamiltonian:
         logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
         logger.verbose(f"-- identity coefficient = {identity_coefficient}")
         # The norm interval always contains this one, so it is only logged.
-        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, {identity_coefficient + K}]")
+        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, "
+                       f"{identity_coefficient + K}]")
         lo = identity_coefficient + M - W
         hi = identity_coefficient + M + W
         logger.verbose(f"-- midpoint/half-width bounds = [{lo}, {hi}]")
@@ -348,14 +349,16 @@ def _convert_to_openfermion(f1in, f2in, integral_convention):
 
 # -------------------------------------------------------------------------------------------------
 
-def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral_convention="openfermion"):
+def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb,
+                                   integral_convention="openfermion"):
     f1, f2 = _convert_to_openfermion(f1, f2, integral_convention)
     fermion_mapping = config_hamiltonian.fermion_to_qubit_transform
     if bs is None and fb is None:
         # pure-fermion case
         H = Hamiltonian.from_fermionic_second_quantization(f0, f1, f2, fermion_mapping)
         logger.info(f"Fermionic second-quantization Hamiltonian uses {H.num_qubits()} qubits.")
-        logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+        logger.info(f"Mapped fermionic operators to qubit operators using "
+                    f"{fermion_mapping} method.")
         return H
     else:
         # mixed fermion-boson case (currently no pure-boson case)
@@ -371,8 +374,10 @@ def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integ
         H = Hamiltonian.from_fermion_boson_second_quantization(
                 f0, f1, f2, bs, fb, fermion_mapping, boson_mapping, max_bosons)
         logger.info(
-            f"Mixed fermionic-bosonic second-quantization Hamiltonian uses {H.num_qubits()} qubits.")
-        logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+            f"Mixed fermionic-bosonic second-quantization Hamiltonian uses "
+            f"{H.num_qubits()} qubits.")
+        logger.info(f"Mapped fermionic operators to qubit operators using "
+                    f"{fermion_mapping} method.")
         logger.info(f"Mapped bosonic operators to qubit operators using {boson_mapping} method "
                     f"with {max_bosons} maximum bosons per state.")
         return H
@@ -399,7 +404,8 @@ def load_hdf5(config_hamiltonian: HamiltonianConfiguration):
 
 _no_argument = object()
 
-def _get_any_of(data: Mapping[str, np.ndarray], keys: list[str], as_scalar: bool = False, default: Any = _no_argument) -> Any:
+def _get_any_of(data: Mapping[str, np.ndarray], keys: list[str], as_scalar: bool = False,
+                default: Any = _no_argument) -> Any:
     """Return data[k] for any k in keys for which that value is defined.
     Raise KeyError on failure unless a default value is provided.  If
     as_scalar is True, extract a scalar from a 0-D array."""
@@ -459,7 +465,8 @@ def load_fci(config_hamiltonian: HamiltonianConfiguration):
         raise ValueError(f"Incorrect f2 shape {f2.shape}. "
                          f"f2 shape should be ({n}, {n}, {n}, {n}).")
 
-    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, None, None, "chemist_spatial")
+    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, None, None,
+                                          "chemist_spatial")
 
 # -------------------------------------------------------------------------------------------------
 

@@ -132,7 +132,8 @@ def output_unitary_matrix(filename, unitary_matrix) -> dict:
 # Flexible operator output system
 # -------------------------------------------------------------------------------------------------
 
-def save_requested_operator_outputs(operator_output_requests, op, name, config_general=None) -> dict:
+def save_requested_operator_outputs(operator_output_requests, op, name,
+                                    config_general=None) -> dict:
     """
     Save all requested operator forms using OperatorRepresentation.
 
@@ -222,7 +223,8 @@ def save_requested_operator_outputs(operator_output_requests, op, name, config_g
                 'source': request['source'],
                 'operator_type': request['operator_type'],
                 'num_eigenvalues': len(eigenvalues_sorted),
-                'eigenvalue_range': [float(eigenvalues_sorted[0].real), float(eigenvalues_sorted[-1].real)]
+                'eigenvalue_range': [float(eigenvalues_sorted[0].real),
+                                     float(eigenvalues_sorted[-1].real)]
             })
 
     return results

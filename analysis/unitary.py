@@ -212,7 +212,8 @@ def encode_double_factorization(
     # pyLIQTR's double factorization keeps only the real part of the integrals (see issue #115).
     core = hamiltonian.core_operator()
     if isinstance(core, InteractionOperator):
-        for label, tensor in (("one-body", core.one_body_tensor), ("two-body", core.two_body_tensor)):
+        for label, tensor in (("one-body", core.one_body_tensor),
+                              ("two-body", core.two_body_tensor)):
             ratio = max_relative_imaginary(tensor)
             if ratio > DEFAULT_RTOL:
                 raise NotImplementedError(
@@ -381,14 +382,14 @@ def encode_ramped_trotter(
                 ramps_per_step = 2
             elif requested_order.lower() == "fourth order":
                 # Fourth-order step count using C2-based heuristic
-                # NOTE: This is an approximation provided by Claude (not human verified) since we don't
-                #       compute the exact C4 coefficient
+                # NOTE: This is an approximation provided by Claude (not human verified) since we
+                #       don't compute the exact C4 coefficient
                 x = c2 / energy_error
                 s4 = tevol_hbar * x ** (1.0/3.0)
                 logger.warning(
-                    "Fourth-order step count (s4) uses an APPROXIMATION based on C2, not an exact C4 "
-                    "coefficient. Unlike first-order (C1) and second-order (C2), this is a heuristic "
-                    "estimate and may be less accurate."
+                    "Fourth-order step count (s4) uses an APPROXIMATION based on C2, not an exact "
+                    "C4 coefficient. Unlike first-order (C1) and second-order (C2), this is a "
+                    "heuristic estimate and may be less accurate."
                 )
                 logger.info(f"-- Fourth-order step count: s4 = {s4}")
                 method = "fourth order"
@@ -397,14 +398,16 @@ def encode_ramped_trotter(
             else:
                 raise ValueError(
                     f"Invalid trotter_order '{requested_order}' for automatic step calculation. "
-                    f"Only 'first order', 'second order', and 'fourth order' have step auto-calculation. "
-                    f"To use other methods (third, eighth order, etc.), provide trotter_steps manually."
+                    f"Only 'first order', 'second order', and 'fourth order' have step "
+                    f"auto-calculation. "
+                    f"To use other methods (third, eighth order, etc.), provide trotter_steps "
+                    f"manually."
                 )
             logger.info(f"-- User requested {method}")
         else:
             # Auto-select between first and second order based on cost
-            # -- Fourth order is excluded because the step estimate is not as reliable.  It should be
-            #    added here once we have a better calculation of C4 and therefore s4.
+            # -- Fourth order is excluded because the step estimate is not as reliable.  It should
+            #    be added here once we have a better calculation of C4 and therefore s4.
             method = "second order"
             Nsteps0 = s2
             ramps_per_step = 2
@@ -415,7 +418,8 @@ def encode_ramped_trotter(
             logger.verbose("-- auto selecting order based on unoptimized ramp count")
 
         Nsteps = max(1, math.ceil(Nsteps0))
-        logger.info(f"-- Trotter recommendation: use {method} formula with {Nsteps} steps ({Nsteps0})")
+        logger.info(
+            f"-- Trotter recommendation: use {method} formula with {Nsteps} steps ({Nsteps0})")
         logger.verbose(f"-- unoptimized ramp count = {Nsteps * ramps_per_step}")
 
     from qhat.common.trotter_flattened import build_ramped_trotterized_unitary

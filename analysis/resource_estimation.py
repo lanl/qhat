@@ -22,8 +22,8 @@ def convert_rotations(t_count, clifford_count, rotations,
     Each rotation costs the same number of T gates, from pyLIQTR's fit
     `3.02 log2(1/precision) + 0.77` (with its seeded random offset), plus 2 Cliffords per T and one
     more Clifford overall. The precision is `rotation_gate_precision` for each rotation, or
-    `algorithm_precision` divided by the total rotation count. If neither is given, the per-rotation
-    default is 1e-10. Giving both raises an error.
+    `algorithm_precision` divided by the total rotation count. If neither is given, the
+    per-rotation default is 1e-10. Giving both raises an error.
 
     The input counts are returned unconverted, as `T_count_unconverted` and
     `Clifford_count_unconverted`; `T_count` and `Clifford_count` include the rotations.
@@ -31,7 +31,8 @@ def convert_rotations(t_count, clifford_count, rotations,
     """
     if rotation_gate_precision is not None and algorithm_precision is not None:
         raise ValueError("Set only one of analysis.rotation_gate_precision (per rotation) and "
-                         "analysis.algorithm_precision (total, divided by the number of rotations).")
+                         "analysis.algorithm_precision (total, divided by the number of "
+                         "rotations).")
     for name, value in (("rotation_gate_precision", rotation_gate_precision),
                         ("algorithm_precision", algorithm_precision)):
         if value is not None and not 0 < value < 1:
@@ -71,8 +72,9 @@ def resource_estimation_pyliqtr(algorithm, rotation_gate_precision=None,
     # profile=True keeps the rotations as a separate count; `convert_rotations` converts them.
     resources = estimate_pyliqtr(algorithm, profile=True)
 
-    resource_dict = convert_rotations(resources["T"], resources["Clifford"], resources["Rotations"],
-                                      rotation_gate_precision, algorithm_precision)
+    resource_dict = convert_rotations(resources["T"], resources["Clifford"],
+                                      resources["Rotations"], rotation_gate_precision,
+                                      algorithm_precision)
     # The qubit count is the peak in use. pyLIQTR's LogicalQubits counts registers only.
     try:
         qubits = get_cost_value(algorithm, QubitCount())

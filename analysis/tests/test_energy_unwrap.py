@@ -130,7 +130,8 @@ class TestUnwrap:
 
     @pytest.mark.parametrize("center", [0.0, -3.3, 41.7])
     def test_invariant_to_how_the_raw_phase_is_taken(self, center):
-        """numpy angles in (-pi, pi], QPE turns in [0, 1) and angle + 2 pi k all give the same E."""
+        """numpy angles in (-pi, pi], QPE turns in [0, 1) and angle + 2 pi k all give the
+        same E."""
         t = 0.83
         half = np.pi / t
         energies = center + np.linspace(-0.97 * half, 0.93 * half, 23)

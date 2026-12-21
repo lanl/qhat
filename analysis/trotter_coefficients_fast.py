@@ -359,7 +359,8 @@ def should_use_exact_tracking(N, time_budget=None, memory_limit_mb=None, through
         time_budget: Time budget in seconds (defaults to EXACT_COMPUTATION_TIME_BUDGET)
         memory_limit_mb: Memory limit in MB (defaults to EXACT_COMPUTATION_MEMORY_LIMIT_MB)
         throughput_config: Dictionary with throughput rates in samples/sec
-            {'c1_samples_per_sec': float, 'c21_samples_per_sec': float, 'c22_samples_per_sec': float}
+            {'c1_samples_per_sec': float, 'c21_samples_per_sec': float,
+            'c22_samples_per_sec': float}
             If None, uses THROUGHPUT_CONFIG defaults (15M/8M/11M samples/sec)
 
     Returns:
@@ -389,9 +390,12 @@ def should_use_exact_tracking(N, time_budget=None, memory_limit_mb=None, through
     EULER_MASCHERONI = 0.5772156649
 
     # Use throughput estimates from config
-    c1_time = c1_count * (np.log(max(2, c1_count)) + EULER_MASCHERONI) / throughput_config['c1_samples_per_sec'] if c1_count > 0 else 0
-    c21_time = c21_count * (np.log(max(2, c21_count)) + EULER_MASCHERONI) / throughput_config['c21_samples_per_sec'] if c21_count > 0 else 0
-    c22_time = c22_count * (np.log(max(2, c22_count)) + EULER_MASCHERONI) / throughput_config['c22_samples_per_sec'] if c22_count > 0 else 0
+    c1_time = (c1_count * (np.log(max(2, c1_count)) + EULER_MASCHERONI)
+                / throughput_config['c1_samples_per_sec']) if c1_count > 0 else 0
+    c21_time = (c21_count * (np.log(max(2, c21_count)) + EULER_MASCHERONI)
+                / throughput_config['c21_samples_per_sec']) if c21_count > 0 else 0
+    c22_time = (c22_count * (np.log(max(2, c22_count)) + EULER_MASCHERONI)
+                / throughput_config['c22_samples_per_sec']) if c22_count > 0 else 0
     estimated_time = c1_time + c21_time + c22_time
 
     if estimated_time > time_budget:
@@ -493,7 +497,8 @@ def _compute_exact_generic(x_bits, z_bits, coeffs, N, batch_size,
         batch_size: Batch size for computation. If None, uses EXACT_COMPUTATION_BATCH_SIZE.
         label: Label for logging (e.g., "C1", "C21", "C22")
         index_generator: Function to generate all indices, called with (N)
-        batch_compute_fn: Function to compute batch norms, called with (x_bits, z_bits, coeffs, batch, N)
+        batch_compute_fn: Function to compute batch norms, called with
+            (x_bits, z_bits, coeffs, batch, N)
         unit_name: Name of units for progress reporting (e.g., "pairs", "triples")
 
     Returns:
@@ -526,8 +531,8 @@ def _compute_exact_generic(x_bits, z_bits, coeffs, N, batch_size,
             elapsed = current_time - start_time
             rate = end_idx / elapsed if elapsed > 0 else 0
             eta = (total_count - end_idx) / rate if rate > 0 else 0
-            logger.verbose(f"    Progress: {end_idx:,}/{total_count:,} {unit_name} ({percent:.1f}%) - "
-                  f"{rate/1e6:.1f}M {unit_name}/sec - ETA {eta:.1f}s")
+            logger.verbose(f"    Progress: {end_idx:,}/{total_count:,} {unit_name} "
+                           f"({percent:.1f}%) - {rate/1e6:.1f}M {unit_name}/sec - ETA {eta:.1f}s")
             last_progress_time = current_time
             # Increase interval for next report (exponential backoff)
             progress_interval = min(progress_interval * PROGRESS_INTERVAL_GROWTH,
@@ -535,7 +540,8 @@ def _compute_exact_generic(x_bits, z_bits, coeffs, N, batch_size,
 
     elapsed = time.time() - start_time
     rate = total_count / elapsed if elapsed > 0 else 0
-    logger.verbose(f"  {label} EXACT: {total_count:,} {unit_name} computed in {elapsed:.3f}s ({rate/1e6:.1f}M {unit_name}/sec)")
+    logger.verbose(f"  {label} EXACT: {total_count:,} {unit_name} computed in {elapsed:.3f}s "
+                   f"({rate/1e6:.1f}M {unit_name}/sec)")
     logger.verbose(f"  {label} exact value: {sum_value:.6f}")
 
     return sum_value
@@ -569,7 +575,8 @@ def compute_C21_exact(x_bits, z_bits, coeffs, N, batch_size):
         batch_size: Batch size for computation. If None, uses EXACT_COMPUTATION_BATCH_SIZE.
 
     Returns:
-        Exact value of C21 = Σₖ Σ_{i>k, j>k} ||[Hᵢ, [Hⱼ, Hₖ]]|| (ordered i, j; i == j included)
+        Exact value of C21 = Σₖ Σ_{i>k, j>k} ||[Hᵢ, [Hⱼ, Hₖ]]||
+        (ordered i, j; i == j included)
     """
     return _compute_exact_generic(
         x_bits, z_bits, coeffs, N, batch_size,
@@ -602,7 +609,8 @@ def compute_C22_exact(x_bits, z_bits, coeffs, N, batch_size):
 def trotter_error_estimator_fast(pauli_terms, time_limit,
                                   batch_size=10000, mode='monte_carlo', auto_exact=False):
     """
-    Fast Monte Carlo estimation of nested commutator norms with exact computation for small systems.
+    Fast Monte Carlo estimation of nested commutator norms with exact computation for
+    small systems.
 
     Reference: Childs, Su, Tran, Wiebe, Zhu, "A Theory of Trotter Error" (arXiv:1912.08854v3)
 
@@ -796,7 +804,8 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
             # Check if we've seen all pairs
             if len(seen_c1) == total_c1:
                 C1_exact = sum(c1_values.values())
-                logger.verbose(f"  C1 EXACT: All {total_c1} pairs sampled in {time.time() - start_time:.3f}s")
+                logger.verbose(f"  C1 EXACT: All {total_c1} pairs sampled in "
+                               f"{time.time() - start_time:.3f}s")
                 logger.verbose(f"  C1 exact value: {C1_exact:.6f}")
                 C1_est = C1_exact
                 break
@@ -811,7 +820,8 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
         logger.verbose(f"  C1 estimate: {C1_est:.6f}")
 
         if use_tracking:
-            logger.verbose(f"    (Sampled {len(seen_c1)}/{total_c1} unique pairs, {100*len(seen_c1)/total_c1:.1f}% coverage)")
+            logger.verbose(f"    (Sampled {len(seen_c1)}/{total_c1} unique pairs, "
+                           f"{100*len(seen_c1)/total_c1:.1f}% coverage)")
 
     # ---------------------------
     # Estimate C21 = sum_k sum_{i>k, j>k} ||[H_i, [H_j, H_k]]||  (ordered, i == j allowed)
@@ -854,7 +864,8 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
             # Check if we've seen all triples
             if len(seen_c21) == total_c21:
                 C21_exact = sum(c21_values.values())
-                logger.verbose(f"  C21 EXACT: All {total_c21} triples sampled in {time.time() - start_time:.3f}s")
+                logger.verbose(f"  C21 EXACT: All {total_c21} triples sampled in "
+                               f"{time.time() - start_time:.3f}s")
                 logger.verbose(f"  C21 exact value: {C21_exact:.6f}")
                 C21_est = C21_exact
                 break
@@ -864,11 +875,13 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
 
     if not use_tracking or len(seen_c21) < total_c21:
         C21_est = C21_sum * (total_C21 / samples_C21) if samples_C21 > 0 else 0.0
-        logger.verbose(f"  C21 estimation: {samples_C21} samples in {time.time() - start_time:.3f}s")
+        logger.verbose(f"  C21 estimation: {samples_C21} samples in "
+                       f"{time.time() - start_time:.3f}s")
         logger.verbose(f"  C21 estimate: {C21_est:.6f}")
 
         if use_tracking:
-            logger.verbose(f"    (Sampled {len(seen_c21)}/{total_c21} unique triples, {100*len(seen_c21)/total_c21:.1f}% coverage)")
+            logger.verbose(f"    (Sampled {len(seen_c21)}/{total_c21} unique triples, "
+                           f"{100*len(seen_c21)/total_c21:.1f}% coverage)")
 
     # ---------------------------
     # Estimate C22 = sum_{k<j} ||[H_k, [H_k, H_j]]||
@@ -906,7 +919,8 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
             # Check if we've seen all pairs
             if len(seen_c22) == total_c22:
                 C22_exact = sum(c22_values.values())
-                logger.verbose(f"  C22 EXACT: All {total_c22} pairs sampled in {time.time() - start_time:.3f}s")
+                logger.verbose(f"  C22 EXACT: All {total_c22} pairs sampled in "
+                               f"{time.time() - start_time:.3f}s")
                 logger.verbose(f"  C22 exact value: {C22_exact:.6f}")
                 C22_est = C22_exact
                 break
@@ -917,17 +931,20 @@ def _compute_monte_carlo_path(x_bits, z_bits, coeffs, N, time_limit, batch_size,
     if not use_tracking or len(seen_c22) < total_c22:
         total_C22 = N * (N - 1) / 2
         C22_est = C22_sum * (total_C22 / samples_C22) if samples_C22 > 0 else 0.0
-        logger.verbose(f"  C22 estimation: {samples_C22} samples in {time.time() - start_time:.3f}s")
+        logger.verbose(f"  C22 estimation: {samples_C22} samples in "
+                       f"{time.time() - start_time:.3f}s")
         logger.verbose(f"  C22 estimate: {C22_est:.6f}")
 
         if use_tracking:
-            logger.verbose(f"    (Sampled {len(seen_c22)}/{total_c22} unique pairs, {100*len(seen_c22)/total_c22:.1f}% coverage)")
+            logger.verbose(f"    (Sampled {len(seen_c22)}/{total_c22} unique pairs, "
+                           f"{100*len(seen_c22)/total_c22:.1f}% coverage)")
 
     # ---------------------------
     # Final output
     # ---------------------------
     # Check if we achieved exact computation
-    if use_tracking and len(seen_c1) == total_c1 and len(seen_c21) == total_c21 and len(seen_c22) == total_c22:
+    if (use_tracking and len(seen_c1) == total_c1 and len(seen_c21) == total_c21
+            and len(seen_c22) == total_c22):
         logger.verbose("="*70)
         logger.verbose("✅ EXACT COMPUTATION ACHIEVED")
         logger.verbose(f"   All {total_c1} C1 pairs sampled")
