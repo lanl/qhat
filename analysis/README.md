@@ -269,13 +269,17 @@ supports
     setting `ordering_seed` to the logged value.  The chosen seed is not written to the TOML file,
     which records only the settings the user set.  Because the automatic step count depends on the
     term order, different seeds can give different Trotter step counts.
-  - `trotter_order`: (Optional) Explicitly specify which Trotter order to use:
-    - `None` (default): Automatically select between first-order and second-order based on
-      cost-effectiveness
-    - `"first order"`: Force use of first-order Trotter
-    - `"second order"`: Force use of second-order Trotter
-    - `"fourth order"`: Force use of fourth-order Trotter using five-term Suzuki recursion (step
-      count is estimates from second-order method, hence being excluded from automatic selection).
+  - `trotter_order` accepts the circuit builder's formula name, integer alias or alternating ramp
+    coefficients. A manual `trotter_steps` uses that count and requires an explicit formula.
+    With automatic steps, an explicit higher-order formula uses its actual coefficients.
+  - `trotter_estimator` chooses the step-count method. Set it to `"auto"` for the smaller of
+    the matrix-free norm and pair bounds. Without a specified formula, the new selector compares
+    Lie and Strang by total ramps (Layden uses Lie). Omitting both estimator settings preserves
+    the legacy selector for an unspecified formula or the names `"first order"` and
+    `"second order"`. Other formula names and aliases use the new selector.
+  - `trotter_estimator_options` is an optional dictionary, e.g. `{"max_steps": 10000}`.
+    The new selector converts `energy_error` to a unitary-distance budget at the supplied time.
+    See the [method catalogue, worked example and Python API](trotter_step_methods.md).
 - Double-Factorization: The function **`unitary.encode_double_factorization()`** uses a
   double-factorized block-encoding of the Hamiltonian.  This model is preliminary: it has not been
   verified and is known to fail unexpectedly for some Hamiltonians.  It takes the following
