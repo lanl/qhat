@@ -278,8 +278,7 @@ def encode_ramped_trotter(
                           config_unitary.trotter_steps is not None)
 
     # Get the requested Trotter order/method
-    from qhat.common.trotter_flattened import canonical_trotter_method
-    requested_order = canonical_trotter_method(config_unitary.trotter_order)
+    requested_order = config_unitary.trotter_order
 
     if user_provided_steps:
         # User provided step count manually - allow any method from the implementation
