@@ -280,6 +280,11 @@ def encode_ramped_trotter(
     # Get the requested Trotter order/method
     requested_order = config_unitary.trotter_order
 
+    estimator = getattr(config_unitary, "trotter_estimator", None)
+    options = getattr(config_unitary, "trotter_estimator_options", None) or {}
+    formula_key = requested_order.lower() if isinstance(requested_order, str) else requested_order
+    legacy_order = formula_key is None or (
+        isinstance(formula_key, str) and formula_key in ("first order", "second order"))
     if user_provided_steps:
         # User provided step count manually - allow any method from the implementation
         Nsteps = config_unitary.trotter_steps
@@ -291,8 +296,54 @@ def encode_ramped_trotter(
             )
 
         # When steps are provided, we use the requested method directly
-        method = requested_order.lower()
+        method = formula_key
         logger.info(f"-- Using user-specified Trotter method: {method}")
+
+    elif estimator is not None or options or not legacy_order:
+        from qhat.analysis.trotter_steps import (
+            analyze_trotter_steps, energy_to_operator_budget)
+        from qhat.analysis._trotter_selection import LOWERS, NoPassingCount
+
+        estimator = estimator or "auto"
+        if estimator in LOWERS:
+            raise ValueError("A lower bound cannot select a sufficient circuit size. "
+                             "Use analyze_trotter_steps to examine necessary counts.")
+        if estimator in {"burgarth", "burgarth_two", "quadratic_direct", "quadratic_lift",
+                         "quadratic_interval"}:
+            raise ValueError("This estimator needs an explicit state or one-particle sector. "
+                             "Use analyze_trotter_steps for this restricted metric.")
+        if config_unitary.energy_error is None:
+            raise ValueError("Automatic Trotter selection requires unitary.energy_error.")
+        budget = energy_to_operator_budget(config_unitary.energy_error, tevol_hbar)
+        candidates = (formula_key,)
+        if requested_order is None:
+            candidates = (("first order",) if estimator in {"layden", "layden_cut"}
+                          else ("first order", "second order"))
+        if estimator in {"pauli_sampled", "sampled"} and len(candidates) > 1:
+            # The winning count is chosen after seeing both samples.
+            alpha = options.get("failure_probability", 0.01)
+            if not 0 < alpha < 1:
+                raise ValueError("failure_probability must lie strictly between zero and one")
+            options = {**options, "failure_probability": alpha / len(candidates)}
+        results = []
+        for candidate in candidates:
+            try:
+                result = analyze_trotter_steps(
+                    ordered_terms, budget, candidate, time=tevol_hbar, method=estimator,
+                    combine_terms=config_unitary.trotter_combine_terms, **options)
+            except NoPassingCount as exc:
+                if len(candidates) == 1:
+                    raise
+                logger.info(f"-- {candidate}: {exc}")
+                continue
+            results.append((result, candidate))
+        if not results:
+            raise NoPassingCount("Neither candidate passed within the estimator's search range.")
+        result, method = min(results, key=lambda choice: choice[0].ramps)
+        Nsteps = result.steps
+        logger.info(f"-- {method}: {estimator} ({result.kind}, {result.arithmetic}), {Nsteps} steps, "
+                    f"{result.ramps} ramps; predicted total error "
+                    f"{float(result.total_error_endpoint):.8g}, budget {float(budget):.8g}")
 
     else:
         # Auto-calculate optimal step count - only certain methods support this
@@ -379,32 +430,10 @@ def encode_ramped_trotter(
                 method = "second order"
                 Nsteps0 = s2
                 ramps_per_step = 2
-            elif requested_order.lower() == "fourth order":
-                # Fourth-order step count using C2-based heuristic
-                # NOTE: This is an approximation provided by Claude (not human verified) since we don't
-                #       compute the exact C4 coefficient
-                x = c2 / energy_error
-                s4 = tevol_hbar * x ** (1.0/3.0)
-                logger.warning(
-                    "Fourth-order step count (s4) uses an APPROXIMATION based on C2, not an exact C4 "
-                    "coefficient. Unlike first-order (C1) and second-order (C2), this is a heuristic "
-                    "estimate and may be less accurate."
-                )
-                logger.info(f"-- Fourth-order step count: s4 = {s4}")
-                method = "fourth order"
-                Nsteps0 = s4
-                ramps_per_step = 10
-            else:
-                raise ValueError(
-                    f"Invalid trotter_order '{requested_order}' for automatic step calculation. "
-                    f"Only 'first order', 'second order', and 'fourth order' have step auto-calculation. "
-                    f"To use other methods (third, eighth order, etc.), provide trotter_steps manually."
-                )
             logger.info(f"-- User requested {method}")
         else:
             # Auto-select between first and second order based on cost
-            # -- Fourth order is excluded because the step estimate is not as reliable.  It should be
-            #    added here once we have a better calculation of C4 and therefore s4.
+            # The legacy automatic comparison considers one and two ramps per step.
             method = "second order"
             Nsteps0 = s2
             ramps_per_step = 2

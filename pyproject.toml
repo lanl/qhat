@@ -23,6 +23,7 @@ dependencies = [
     #"kahypar", # Fails to install on my laptop, so commented out
     "nevergrad",
     "optuna",
+    "mpmath>=1.2",  # Directed interval Trotter bounds and energy-to-phase budget conversion
     # Dependencies for fast Trotter error estimation
     "numba>=0.56.0",  # JIT compilation for jkg_utils_fast.py
 ]

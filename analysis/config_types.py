@@ -163,6 +163,9 @@ class UnitaryConfiguration(ConfigurationBase):
         self.ordering_seed = kwargs.get("ordering_seed", None)
         self.trotter_order = kwargs.get("trotter_order", None)
         self.trotter_steps = kwargs.get("trotter_steps", None)
+        # See analysis/trotter_steps.py. Manual trotter_steps takes precedence.
+        self.trotter_estimator = kwargs.get("trotter_estimator")
+        self.trotter_estimator_options = kwargs.get("trotter_estimator_options")
         self.tensor_contraction_method = kwargs.get("tensor_contraction_method", None)
         # How a unitary with 2 or more controls is built ("ancilla" or "direct"); `None` means
         # the default, "ancilla" (see common/controls.py)
@@ -218,6 +221,8 @@ class UnitaryConfiguration(ConfigurationBase):
         self.save_if_present(table, "ordering_method")
         self.save_if_present(table, "ordering_seed")
         self.save_if_present(table, "trotter_order")
+        self.save_if_present(table, "trotter_estimator")
+        self.save_if_present(table, "trotter_estimator_options")
         self.save_if_present(table, "trotter_steps")
         self.save_if_present(table, "seed")
         self.save_if_present(table, "tensor_contraction_method")
