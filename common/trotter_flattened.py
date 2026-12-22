@@ -156,7 +156,7 @@ def get_trotterization_coefficients(method):
             b2 = -0.1676517240119692
             a3 =  0.5 - (a1 + a2)
             b3 =  1.0 - 2.0 * (b1 + b2)
-            # By symmetry: a4 = a2, a5 = a1 and b4 = b2, b5 = b1
+            # By symmetry: a4 = a3, a5 = a2, a6 = a1 and b4 = b2, b5 = b1
 
             # Convert (a,b) to (c,d) using equations 4-7:
             c1 = a1
@@ -165,9 +165,9 @@ def get_trotterization_coefficients(method):
             d2 = b2 - c2
             c3 = a3 - d2
             d3 = b3 - c3
-            c4 = a2 - d3  # a4 = a2 by symmetry
+            c4 = a3 - d3  # a4 = a3 by symmetry
             d4 = b2 - c4  # b4 = b2 by symmetry
-            c5 = a1 - d4  # a5 = a1 by symmetry
+            c5 = a2 - d4  # a5 = a2 by symmetry
             d5 = b1 - c5  # b5 = b1 by symmetry
 
             return (c1, d1, c2, d2, c3, d3, c4, d4, c5, d5)
