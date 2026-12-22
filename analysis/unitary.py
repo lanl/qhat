@@ -371,11 +371,11 @@ def encode_ramped_trotter(
 
         if requested_order is not None:
             # User explicitly requested a specific order for auto-calculation
-            if requested_order.lower() == "first order":
+            if requested_order.lower() in ("first order", "lie"):
                 method = "first order"
                 Nsteps0 = s1
                 ramps_per_step = 1
-            elif requested_order.lower() == "second order":
+            elif requested_order.lower() in ("second order", "strang"):
                 method = "second order"
                 Nsteps0 = s2
                 ramps_per_step = 2

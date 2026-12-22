@@ -64,8 +64,8 @@ def get_trotterization_coefficients(method):
     Args:
         method: Either a string/int naming a method, or a sequence of coefficients.
             Supported names:
-            - 1, "first order": First-order (1 cycle)
-            - 2, "second order", "verlet", "leapfrog": Second-order Verlet/Leapfrog (1 cycle)
+            - 1, "first order", "lie": First-order (1 cycle)
+            - 2, "second order", "strang", "verlet", "leapfrog": Second-order Verlet/Leapfrog (1 cycle)
             - 3, "third order", "ruth 1983": Third-order Ruth (1983) (5 cycles)
             - "symmetrized ruth 1983": Fourth-order symmetrized Ruth (10 cycles)
             - 4, "fourth order", "suzuki5", "suzuki 5", "suzuki 1990", "suzuki 1990 5-term":
@@ -95,10 +95,10 @@ def get_trotterization_coefficients(method):
         if isinstance(method, str):
             m = method.lower()
 
-        if m in (1, "first order"):
+        if m in (1, "first order", "lie"):
             # First-order method (1 cycle)
             return (1.0,)
-        elif m in (2, "second order", "verlet", "leapfrog"):
+        elif m in (2, "second order", "strang", "verlet", "leapfrog"):
             # Second-order Verlet/Leapfrog method (1 cycle)
             return (0.5, 0.5)
         elif m in (3, "third order", "ruth 1983"):
