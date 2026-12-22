@@ -821,6 +821,11 @@ class TestHelperFunctions:
         # Verify all are real numbers
         assert all(isinstance(c, (int, float)) for c in coeffs1)
 
+        # Undo ramp-boundary fusion to recover the six A weights of Eq. (40).
+        c, d = coeffs1[::2], coeffs1[1::2]
+        a_weights = [c[0], *(d[i - 1] + c[i] for i in range(1, 5)), d[-1]]
+        np.testing.assert_allclose(a_weights, a_weights[::-1], rtol=0, atol=1e-15)
+
     def test_get_coefficients_blanes_moan_sixth(self):
         """Test Blanes & Moan sixth-order method (equation 53)."""
         coeffs1 = get_trotterization_coefficients(6)
