@@ -36,6 +36,24 @@ def create_config(energy_error, explicit_order=None):
     return config
 
 
+@pytest.mark.parametrize(("alias", "name"), [("LiE", "first order"), ("StRaNg", "second order")])
+@pytest.mark.parametrize("steps", [None, 3])
+def test_splitting_alias_matches_canonical_formula(simple_hamiltonian, alias, name, steps):
+    from qhat.common.trotter_flattened import get_trotterization_coefficients
+
+    assert get_trotterization_coefficients(alias) == get_trotterization_coefficients(name)
+
+    def build(formula):
+        config = create_config(energy_error=1e-3, explicit_order=formula)
+        config.error_coeff_mode = "exact"
+        config.trotter_steps = steps
+        return encode_ramped_trotter(config, simple_hamiltonian, tevol_hbar=1.0)
+
+    actual, expected = build(alias), build(name)
+    assert actual.coefficients == expected.coefficients
+    assert actual.num_steps == expected.num_steps
+
+
 def test_large_error_tolerance_prefers_first_order(simple_hamiltonian):
     """Test that large error tolerance auto-selects first-order."""
     config = create_config(energy_error=1e-2)

@@ -58,14 +58,22 @@ def suzuki_fiveterm_recursion(n):
     return tuple(Sn(n))
 
 
+def canonical_trotter_method(method):
+    """Resolve named splittings for both coefficient lookup and automatic step selection."""
+    if isinstance(method, str):
+        name = method.lower()
+        return {"lie": "first order", "strang": "second order"}.get(name, name)
+    return method
+
+
 def get_trotterization_coefficients(method):
     """Get coefficients for a named Trotterization method.
 
     Args:
         method: Either a string/int naming a method, or a sequence of coefficients.
             Supported names:
-            - 1, "first order": First-order (1 cycle)
-            - 2, "second order", "verlet", "leapfrog": Second-order Verlet/Leapfrog (1 cycle)
+            - 1, "first order", "lie": Lie–Trotter (one forward ramp)
+            - 2, "second order", "strang", "verlet", "leapfrog": Strang (forward and reverse half ramps)
             - 3, "third order", "ruth 1983": Third-order Ruth (1983) (5 cycles)
             - "symmetrized ruth 1983": Fourth-order symmetrized Ruth (10 cycles)
             - 4, "fourth order", "suzuki5", "suzuki 5", "suzuki 1990", "suzuki 1990 5-term":
@@ -91,9 +99,7 @@ def get_trotterization_coefficients(method):
         (0.5, 0.5)
     """
     if isinstance(method, str) or isinstance(method, int):
-        m = method
-        if isinstance(method, str):
-            m = method.lower()
+        m = canonical_trotter_method(method)
 
         if m in (1, "first order"):
             # First-order method (1 cycle)

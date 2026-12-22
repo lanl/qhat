@@ -224,7 +224,9 @@ There are a variety of ways to encode a Hamiltonian into a unitary matrix.  Curr
 supports
 
 - Trotterization: The function **`unitary.encode_ramped_trotter()`** uses a Trotter formula to
-  encode the Hamiltonian into a time-evolution unitary.  It takes the following arguments:
+  encode the Hamiltonian into a time-evolution unitary. The formula names `"Lie"` and `"Strang"`
+  are case-insensitive aliases for `"first order"` and `"second order"`, respectively.
+  It takes the following arguments:
   - `timestep`: If not provided, QHAT will attempt to pick the timestep that provides the most
     efficient algorithm while still preventing aliasing of phases.  Providing a timestep will
     override this with a user-selected value; QHAT warns if that value is too large for the
