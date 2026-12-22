@@ -226,6 +226,18 @@ def build_qpe_qhat_flexible(
 
 # -------------------------------------------------------------------------------------------------
 
+def qubitized_phase_qubits(config_algorithm: AlgorithmConfiguration, unitary):
+    """Phase qubits for a qubitized QPE: `algorithm.num_phase_qubits`, or else sized from
+    `algorithm.energy_error` and the unitary's `alpha`."""
+    P = config_algorithm.num_phase_qubits
+    if P is not None:
+        return P
+    dE = config_algorithm.energy_error
+    if dE is None:
+        raise ValueError(
+            "Qubitized QPE needs either algorithm.num_phase_qubits or algorithm.energy_error.")
+    return int(math.ceil(math.log2(math.pi * unitary.alpha / (2 * dE))))
+
 def build_qpe_qualtran_qubitized(
         config_algorithm: AlgorithmConfiguration,
         unitary):
@@ -233,12 +245,7 @@ def build_qpe_qualtran_qubitized(
     logger.verbose(
             "Build a QPE algorithm with Qualtran's \"QubitizationQPE\" method.")
 
-    P = config_algorithm.num_phase_qubits
-    if P is None:
-        dE = config_algorithm.energy_error
-        alpha = unitary.alpha
-        P = int(math.ceil(math.log2(math.pi * alpha / (2 * dE))))
-
+    P = qubitized_phase_qubits(config_algorithm, unitary)
     return PatchedQubitizationQPE(QubitizationWalkOperator(unitary._select_gate,
                                                        unitary._prepare_gate),
                               P)
@@ -252,14 +259,10 @@ def build_qpe_pyliqtr_qubitized(
     logger.verbose(
             "Build a QPE algorithm with pyLIQTR's \"QubitizedPhaseEstimation\" method.")
 
-    P = config_algorithm.num_phase_qubits
-    if P is None:
-        dE = config_algorithm.energy_error
-        alpha = unitary.alpha
-        P = int(math.ceil(math.log2(math.pi * alpha / (2 * dE))))
+    P = qubitized_phase_qubits(config_algorithm, unitary)
 
-    # TODO: The name and signature suggest that this may _only_ be valid for block-encoded
-    #       unitaries.  Is that true?
+    # pyLIQTR's QubitizedPhaseEstimation takes a pyLIQTR block encoding: it reads that object's
+    # alpha, PI and _encoding_type, so it does not accept an arbitrary unitary.
     return QubitizedPhaseEstimation(block_encoding=unitary, prec=P)
 
 # -------------------------------------------------------------------------------------------------
@@ -349,7 +352,8 @@ def check_algorithm_settings(config_algorithm: AlgorithmConfiguration, unitary=N
     own, so the terms' phases on the control aren't merged and it costs more than "textbook".
     """
     check_controlled_power_method(config_algorithm, unitary)
-    if (config_algorithm.method.lower() == "qpe: qualtran textbook"
+    algorithm_method = config_algorithm.method.lower()
+    if (algorithm_method == "qpe: qualtran textbook"
             and getattr(unitary, "controlled_rotation_method", None) == "ancilla"):
         raise ValueError(
             "unitary.controlled_rotation_method = \"ancilla\" doesn't work with \"QPE: qualtran "
@@ -359,7 +363,7 @@ def check_algorithm_settings(config_algorithm: AlgorithmConfiguration, unitary=N
     if config_algorithm.control_values is None:
         return
     values = control_values(config_algorithm)    # validates the entries
-    if config_algorithm.method.lower() != "controlled time evolution":
+    if algorithm_method != "controlled time evolution":
         raise ValueError(
             f"algorithm.control_values is only used by \"controlled time evolution\", not "
             f"\"{config_algorithm.method}\".")
@@ -427,11 +431,12 @@ def build_algorithm(
     logger.info("Beginning to construct quantum algorithm.")
 
     check_algorithm_settings(config_algorithm, unitary)
+    method = config_algorithm.method.lower()
 
     # Every controlled algorithm but "controlled time evolution" controls the unitary on one qubit
     if is_controlled_algorithm(config_algorithm):
         log_multi_control_method(unitary, len(control_values(config_algorithm)))
-        if config_algorithm.method.lower() == "qpe: qhat flexible":
+        if method == "qpe: qhat flexible":
             log_controlled_power_method(controlled_power_method(config_algorithm))
         if uses_sign_controlled_powers(config_algorithm):
             logger.info("-- controlled-rotation method: not used (sign-controlled powers control "
@@ -439,18 +444,18 @@ def build_algorithm(
         else:
             log_controlled_rotation_method(unitary)
 
-    if config_algorithm.method.lower() in ("qpe: qualtran textbook",):
+    if method == "qpe: qualtran textbook":
         return build_qpe_qualtran_textbook(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("qpe: qhat flexible",):
+    elif method == "qpe: qhat flexible":
         return build_qpe_qhat_flexible(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("qpe: qualtran qubitization",):
+    elif method == "qpe: qualtran qubitization":
         # TODO: This may be more specialized (for LCU only?), but I'm not yet sure of the details.
         return build_qpe_qualtran_qubitized(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("qpe: pyliqtr qubitized",):
+    elif method == "qpe: pyliqtr qubitized":
         return build_qpe_pyliqtr_qubitized(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("time evolution",):
+    elif method == "time evolution":
         return build_time_evolution(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("controlled time evolution",):
+    elif method == "controlled time evolution":
         return build_controlled_time_evolution(config_algorithm, unitary)
     else:
         raise ValueError(f"Invalid algorithm method \"{config_algorithm.method}\".")
