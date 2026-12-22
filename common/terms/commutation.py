@@ -18,6 +18,7 @@ from typing import Callable, Dict, Tuple
 from qhat.common.terms.base_term import BaseTerm
 from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import SinglePauliTerm
+from qhat.common.terms.first_quantized_terms import CoulombTerm, OneBodySinePotential
 
 CommutesFunction = Callable[[BaseTerm, BaseTerm], bool]
 
@@ -79,3 +80,19 @@ def _commutes_single_pauli(a: SinglePauliTerm, b: SinglePauliTerm) -> bool:
             f"Cannot compare Pauli terms on {a.pauli_string.num_qubits} and "
             f"{b.pauli_string.num_qubits} qubits.")
     return ((a._x_mask & b._z_mask) ^ (a._z_mask & b._x_mask)).bit_count() & 1 == 0
+
+
+@register_commutes(OneBodySinePotential, OneBodySinePotential)
+def _commutes_sine_potentials(a, b) -> bool:
+    return True
+
+
+@register_commutes(OneBodySinePotential, CoulombTerm)
+def _commutes_sine_and_coulomb(a, b) -> bool:
+    return True
+
+
+@register_commutes(CoulombTerm, CoulombTerm)
+def _commutes_coulomb_potentials(a, b) -> bool:
+    """First-quantized potentials are diagonal in the position basis."""
+    return True

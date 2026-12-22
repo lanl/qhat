@@ -1,8 +1,14 @@
+from itertools import product
+
 import numpy as np
 import pytest
 from scipy.linalg import expm
+from qualtran.cirq_interop.t_complexity_protocol import t_complexity
+from qualtran.resource_counting import get_cost_value, QubitCount
 
 from qhat.common.pauli_utils import pauli_string_to_matrix
+from qhat.common.terms.first_quantized_circuits import (
+    ArithmeticInverseSquareRoot, PairDisplacement, SumOfSquaresArithmetic)
 from qhat.common.terms.first_quantized_terms import (
     CoulombTerm,
     DiscreteLaplacianKineticTerm,
@@ -272,6 +278,65 @@ def test_coulomb_custom_on_site_value():
     assert term.evaluate(((2,), (2,))) == 7.0
 
 
+@pytest.mark.parametrize("axis_widths, first, second, expected", [
+    ((2,), 0, 3, 1),
+    ((2,), 0, 2, 2),
+    ((2, 2), 0b0000, 0b1110, 0b0110),
+])
+def test_pair_displacement_classical_minimum_image(axis_widths, first, second, expected):
+    assert PairDisplacement(axis_widths)._output_mask(first, second) == expected
+
+
+@pytest.mark.parametrize("dimensions", (1, 2, 3))
+def test_arithmetic_inverse_square_root_matches_radial_values(dimensions):
+    width = 3
+    squares = SumOfSquaresArithmetic(width, dimensions)
+    inverse = ArithmeticInverseSquareRoot(squares.result_bitsize, 24)
+    for displacement in product(range(1 << width), repeat=dimensions):
+        squared = sum(value * value for value in displacement)
+        if squared:
+            actual = inverse.approximate(squared) / inverse.scale
+            assert actual == pytest.approx(1 / np.sqrt(squared), abs=1 / inverse.scale)
+
+
+def test_coulomb_evolution_requires_power_of_two_side_lengths():
+    term = CoulombTerm(1.0, FirstQuantizedGeometry((3,)), 2, 4, range(4))
+    with pytest.raises(NotImplementedError, match="power-of-two"):
+        term.generate_evolution_operator(0.1)
+
+
+def test_coulomb_arithmetic_resource_count_scales_to_many_particles():
+    geometry = FirstQuantizedGeometry((16, 16, 16), (("spin", 2),))
+    particles = 8
+    qubits = particles * geometry.qubits_per_particle
+    evolution = CoulombTerm(
+        1.0, geometry, particles, qubits, range(qubits)).generate_evolution_operator(0.1)
+
+    complexity = t_complexity(evolution)
+    assert complexity.t > 0
+    assert complexity.rotations == 25 * particles * (particles - 1) // 2
+    assert get_cost_value(evolution, QubitCount()) < 250
+
+
+@pytest.mark.parametrize("kwargs", [
+    {},
+    {"is_adjoint": True},
+    {"ctrl_values": (1,)},
+])
+def test_coulomb_arithmetic_evolution_matches_small_dense_exponential(kwargs):
+    term = CoulombTerm(
+        1.25, FirstQuantizedGeometry((4,)), 2, 4, range(4), on_site=0.3,
+        precision_bits=18)
+    actual = term.generate_evolution_operator(0.2, hbar=1.3, **kwargs).tensor_contract()
+    expected = expm(-1j * term.to_dense_matrix() * 0.2 / 1.3)
+    if kwargs.get("is_adjoint"):
+        expected = expected.conj().T
+    if kwargs.get("ctrl_values"):
+        expected = np.block([[np.eye(16), np.zeros((16, 16))],
+                             [np.zeros((16, 16)), expected]])
+    assert np.allclose(actual, expected, atol=2e-6)
+
+
 def test_coulomb_pauli_decomposition_matches_dense_matrix():
     geometry = FirstQuantizedGeometry((4,))
     term = ExampleCoulombTerm(1.25, geometry, 2, 5, (0, 1, 3, 4))
@@ -464,3 +529,29 @@ def test_discrete_laplacian_combines_hopping_strengths():
     combined = left.combine_with(right)
     assert combined.hopping == pytest.approx((0.75, 2.5))
     assert np.allclose(combined.to_dense_matrix(), left.to_dense_matrix() + right.to_dense_matrix())
+
+
+def test_discrete_laplacian_momentum_paulis_scale_per_axis_and_ignore_spin():
+    geometry = FirstQuantizedGeometry((4, 8), (("spin", 3),))
+    term = DiscreteLaplacianKineticTerm((1.0, 0.25), geometry, 2, 14, range(14))
+
+    paulis = term._momentum_pauli_strings()
+    spatial_targets = {
+        qubit
+        for particle in range(term.num_particles)
+        for axis in range(len(geometry.side_lengths))
+        for qubit in term.spatial_axis_qubits(particle, axis)
+    }
+    internal_targets = {
+        qubit
+        for particle in range(term.num_particles)
+        for qubit in term.internal_degree_qubits(particle, "spin")
+    }
+
+    # At most one Walsh coefficient per axis basis state, per particle.  Equal identity terms
+    # from different axes and particles may combine, so this is an upper bound.
+    assert len(paulis) <= term.num_particles * sum(1 << width for width in geometry.spatial_qubits)
+    for pauli in paulis:
+        support = {qubit for qubit, symbol in enumerate(pauli.to_dense()) if symbol != "I"}
+        assert support <= spatial_targets
+        assert support.isdisjoint(internal_targets)

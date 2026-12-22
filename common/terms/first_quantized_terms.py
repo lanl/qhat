@@ -17,6 +17,7 @@ from qhat.common.commuting_pauli_string_evolution import CommutingPauliStringEvo
 from qhat.common.hermiticity import require_real_scalar
 from qhat.common.pauli_string import PauliString
 from qhat.common.terms.base_term import BaseTerm
+from qhat.common.terms.first_quantized_circuits import RadialPairPotentialEvolution
 from qhat.common.terms.spectral_data import SpectralData
 
 
@@ -643,7 +644,7 @@ class ThreeBodyPotentialTerm(PotentialTerm):
         return total
 
 
-class CoulombTerm(TwoBodyPotentialTerm):
+class RadialTwoBodyPotentialTerm(TwoBodyPotentialTerm):
     r"""Minimum-image lattice Coulomb interaction over all unordered particle pairs.
 
     In lattice units, a pair at nonzero displacement ``d`` contributes
@@ -651,12 +652,19 @@ class CoulombTerm(TwoBodyPotentialTerm):
         ``coupling / sqrt(sum(component**2 for component in d))``.
 
     Coincident particles contribute ``on_site``.  By default this is ``coupling``, the value at a
-    nearest-neighbor separation.  Padded basis states have potential zero.  The dense and Pauli
-    representations are intended only for small-system analysis and resource prototypes.
+    nearest-neighbor separation.  The arithmetic evolution requires power-of-two side lengths;
+    its action on padded internal states is unspecified.  The dense and Pauli representations are
+    intended only for small-system analysis and retain zero on padded states for convenience.
     """
 
+    @property
+    @abstractmethod
+    def radial_name(self) -> str:
+        """Short name of the radial potential, supplied by a concrete subclass."""
+        raise NotImplementedError
+
     def __init__(self, coupling, geometry, num_particles, total_qubits, target_qubits,
-                 on_site=None, with_spectral_data: bool = True, *,
+                 on_site=None, with_spectral_data: bool = True, *, precision_bits: int = 24,
                  _is_sign_controlled: bool = False):
         super().__init__(geometry, num_particles, total_qubits, target_qubits)
         if _is_sign_controlled and 0 in self.target_qubits:
@@ -664,6 +672,7 @@ class CoulombTerm(TwoBodyPotentialTerm):
         self._coupling = require_real_scalar("Coulomb coupling", coupling)
         self._on_site = require_real_scalar(
             "Coulomb on-site value", self._coupling if on_site is None else on_site)
+        self._precision_bits = _positive_integer("precision_bits", precision_bits)
         self._is_sign_controlled = bool(_is_sign_controlled)
         self._spectral_data = self.compute_spectral_data() if with_spectral_data else None
         self._freeze()
@@ -675,6 +684,10 @@ class CoulombTerm(TwoBodyPotentialTerm):
     @property
     def on_site(self) -> float:
         return self._on_site
+
+    @property
+    def precision_bits(self) -> int:
+        return self._precision_bits
 
     def potential_at_displacement(self, displacement: Tuple[int, ...]) -> float:
         squared_distance = sum(component * component for component in displacement)
@@ -697,9 +710,17 @@ class CoulombTerm(TwoBodyPotentialTerm):
         return diagonal
 
     def to_dense_matrix(self):
+        if self.total_qubits > 12:
+            raise ValueError(
+                "Exact dense first-quantized radial potentials are limited to 12 qubits; "
+                "use generate_evolution_operator() or resource estimation for larger systems.")
         return np.diag(self._diagonal().astype(complex))
 
     def to_pauli_strings(self) -> dict[PauliString, float]:
+        if self.total_qubits > 12:
+            raise ValueError(
+                "Exact Pauli expansion of a first-quantized radial potential is limited to 12 "
+                "qubits; specify an explicit Trotter step count for larger systems.")
         coefficients = self._diagonal(apply_sign_control=False)
         block = 1
         while block < len(coefficients):
@@ -736,18 +757,28 @@ class CoulombTerm(TwoBodyPotentialTerm):
         controlled_rotation_method: str = controls.DEFAULT_CONTROLLED_ROTATION_METHOD,
         omit_control_phase: bool = False,
     ):
-        terms = tuple(
-            (pauli.to_dense(), coefficient)
-            for pauli, coefficient in self.to_pauli_strings().items()
-        )
-        if not terms:
-            terms = (("I" * self.total_qubits, 0.0),)
-        return CommutingPauliStringEvolution(
-            pauli_terms=terms,
-            time=t,
-            hbar=hbar,
+        non_power_of_two = [
+            length for length in self.geometry.side_lengths if length & (length - 1)]
+        if non_power_of_two:
+            raise NotImplementedError(
+                "Radial two-body evolution currently requires power-of-two side lengths; "
+                f"got {self.geometry.side_lengths}.")
+        spatial_indices = tuple(tuple(
+            qubit for axis in range(len(self.geometry.side_lengths))
+            for qubit in self.spatial_axis_qubits(particle, axis)
+        ) for particle in range(self.num_particles))
+        return RadialPairPotentialEvolution(
+            total_qubits=self.total_qubits,
+            particle_spatial_indices=spatial_indices,
+            axis_widths=self.geometry.spatial_qubits,
+            coupling=self.coupling,
+            on_site=self.on_site,
+            time=require_real_scalar("radial-potential evolution time", t),
+            hbar=require_real_scalar("radial-potential evolution hbar", hbar),
+            precision_bits=self.precision_bits,
+            sign_control_index=0 if self._is_sign_controlled else None,
             is_adjoint=is_adjoint,
-            ctrl_values=ctrl_values,
+            ctrl_values=controls.validate_ctrl_values("RadialPairPotentialEvolution", ctrl_values),
             multi_control_method=multi_control_method,
             controlled_rotation_method=controlled_rotation_method,
             omit_control_phase=omit_control_phase,
@@ -765,11 +796,6 @@ class CoulombTerm(TwoBodyPotentialTerm):
         )):
             if any(displacement):
                 pair_values.append(self.potential_at_displacement(displacement))
-        dimensions = self.site_dimensions
-        widths = self.geometry.spatial_qubits + tuple(
-            width for _, width in self.geometry.internal_qubits)
-        if any(dimension != 1 << width for dimension, width in zip(dimensions, widths)):
-            pair_values.append(0.0)  # Padded encoded states have zero potential.
         lo = pair_count * min(pair_values)
         hi = pair_count * max(pair_values)
         if self._is_sign_controlled:
@@ -796,6 +822,7 @@ class CoulombTerm(TwoBodyPotentialTerm):
         return type(self)(
             self.coupling, self.geometry, self.num_particles, self.total_qubits + 1,
             tuple(qubit + 1 for qubit in self.target_qubits), on_site=self.on_site,
+            precision_bits=self.precision_bits,
             _is_sign_controlled=True,
         )
 
@@ -810,25 +837,36 @@ class CoulombTerm(TwoBodyPotentialTerm):
         return type(self)(
             self.coupling + other.coupling, self.geometry, self.num_particles,
             self.total_qubits, self.target_qubits, on_site=self.on_site + other.on_site,
+            precision_bits=max(self.precision_bits, other.precision_bits),
             _is_sign_controlled=self._is_sign_controlled)
 
     def __eq__(self, other) -> bool:
-        return (isinstance(other, CoulombTerm)
+        return (isinstance(other, type(self))
                 and self.operator_key() == other.operator_key()
                 and self.coupling == other.coupling
-                and self.on_site == other.on_site)
+                and self.on_site == other.on_site
+                and self.precision_bits == other.precision_bits)
 
     def __hash__(self) -> int:
-        return hash((self.operator_key(), self.coupling, self.on_site))
+        return hash((self.operator_key(), self.coupling, self.on_site, self.precision_bits))
 
     def __str__(self) -> str:
-        return (f"{self.coupling:10.3e} minimum-image Coulomb potential "
+        return (f"{self.coupling:10.3e} minimum-image {self.radial_name} potential "
                 f"(on-site {self.on_site:10.3e})")
 
     def __repr__(self) -> str:
-        return (f"CoulombTerm({self.coupling!r}, {self.geometry!r}, "
+        return (f"{type(self).__name__}({self.coupling!r}, {self.geometry!r}, "
                 f"{self.num_particles!r}, {self.total_qubits!r}, {self.target_qubits!r}, "
-                f"on_site={self.on_site!r}, _is_sign_controlled={self._is_sign_controlled!r})")
+                f"on_site={self.on_site!r}, precision_bits={self.precision_bits!r}, "
+                f"_is_sign_controlled={self._is_sign_controlled!r})")
+
+
+class CoulombTerm(RadialTwoBodyPotentialTerm):
+    """Arithmetic minimum-image Coulomb interaction over all unordered particle pairs."""
+
+    @property
+    def radial_name(self) -> str:
+        return "Coulomb"
 
 
 class KineticTerm(FirstQuantizedTerm):
@@ -962,7 +1000,7 @@ class DiscreteLaplacianKineticTerm(KineticTerm):
     decoupled from physical states.
 
     Exact dense matrices and Pauli decompositions are provided for small-system analysis.  An
-    efficient QFT-based evolution circuit is not yet implemented.
+    The evolution circuit uses one QFT and one diagonal Pauli expansion per spatial axis.
     """
 
     def __init__(self, hopping, geometry, num_particles, total_qubits, target_qubits,
@@ -1118,39 +1156,43 @@ class DiscreteLaplacianKineticTerm(KineticTerm):
         return result
 
     def _momentum_pauli_strings(self) -> dict[PauliString, float]:
-        """The dispersion as a diagonal Pauli sum in the momentum basis."""
-        local_dimension = 1 << self.geometry.qubits_per_particle
-        coefficients = np.zeros(local_dimension, dtype=float)
-        num_spatial = len(self.geometry.side_lengths)
-        for basis in range(local_dimension):
-            values = self._decode_local_basis(basis)
-            if values is not None:
-                coefficients[basis] = self.dispersion_at_momentum(values[:num_spatial])
+        """The dispersion as per-axis diagonal Pauli sums in the momentum basis.
 
-        block = 1
-        while block < len(coefficients):
-            for start in range(0, len(coefficients), 2 * block):
-                left = coefficients[start:start + block].copy()
-                right = coefficients[start + block:start + 2 * block].copy()
-                coefficients[start:start + block] = left + right
-                coefficients[start + block:start + 2 * block] = left - right
-            block *= 2
-        coefficients /= len(coefficients)
-
+        The dispersion is separable, so expanding an entire particle register would need
+        ``2**qubits_per_particle`` coefficients and would unnecessarily inspect internal
+        degrees.  Expanding each axis independently instead needs only
+        ``sum(2**axis_width)`` coefficients.  How this circuit acts on padded internal states is
+        deliberately unspecified; internal qubits are spectators.
+        """
         result = {}
-        width = self.geometry.qubits_per_particle
         for particle in range(self.num_particles):
-            targets = self.particle_qubits(particle)
-            for mask, coefficient in enumerate(coefficients):
-                if coefficient == 0.0:
-                    continue
-                operators = tuple(
-                    (targets[bit], "Z")
-                    for bit in range(width)
-                    if mask & (1 << (width - 1 - bit))
-                )
-                pauli = PauliString.from_sparse(operators, self.total_qubits)
-                result[pauli] = result.get(pauli, 0.0) + float(coefficient)
+            for axis, (length, width, hopping) in enumerate(zip(
+                    self.geometry.side_lengths, self.geometry.spatial_qubits, self.hopping)):
+                coefficients = np.array([
+                    2 * hopping * (1 - math.cos(2 * math.pi * index / length))
+                    for index in range(1 << width)
+                ], dtype=float)
+                block = 1
+                while block < len(coefficients):
+                    for start in range(0, len(coefficients), 2 * block):
+                        left = coefficients[start:start + block].copy()
+                        right = coefficients[start + block:start + 2 * block].copy()
+                        coefficients[start:start + block] = left + right
+                        coefficients[start + block:start + 2 * block] = left - right
+                    block *= 2
+                coefficients /= len(coefficients)
+
+                targets = self.spatial_axis_qubits(particle, axis)
+                for mask, coefficient in enumerate(coefficients):
+                    if coefficient == 0.0:
+                        continue
+                    operators = tuple(
+                        (targets[bit], "Z")
+                        for bit in range(width)
+                        if mask & (1 << (width - 1 - bit))
+                    )
+                    pauli = PauliString.from_sparse(operators, self.total_qubits)
+                    result[pauli] = result.get(pauli, 0.0) + float(coefficient)
         if self._is_sign_controlled:
             return _sign_control_pauli_strings(result, self.total_qubits)
         return result

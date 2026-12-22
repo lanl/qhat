@@ -17,8 +17,9 @@ Run from the repository root, for example:
 
     uv run python demos/coulomb-electron-gas.py
 
-The present Coulomb circuit expands the complete system diagonal into Pauli strings, so its cost is
-exponential in the total register width.  Use only very small examples.
+The Coulomb circuit uses reversible displacement, sum-of-squares and inverse-square-root
+arithmetic.  It applies the fixed-point phase once per electron pair, then uncomputes the work
+registers.  Its gate count is polynomial in the coordinate width and quadratic in electron count.
 """
 
 import argparse
@@ -73,6 +74,9 @@ def parse_args():
     parser.add_argument(
         "--rotation-precision", type=float, default=1e-10,
         help="Per-rotation synthesis precision (default: 1e-10).")
+    parser.add_argument(
+        "--fixed-point-bits", type=int, default=24,
+        help="Fixed-point bits in the arithmetic Coulomb value (default: 24).")
     return parser.parse_args()
 
 
@@ -86,6 +90,8 @@ def main():
         raise ValueError("--trotter-steps must be positive.")
     if not 0 < args.rotation_precision < 1:
         raise ValueError("--rotation-precision must be between zero and one.")
+    if args.fixed_point_bits < 1:
+        raise ValueError("--fixed-point-bits must be positive.")
     if any(length < 1 or length & (length - 1) for length in args.side_lengths):
         raise ValueError("Every --side-lengths value must currently be a positive power of two.")
 
@@ -106,6 +112,7 @@ def main():
         state_qubits,
         target_qubits,
         on_site=args.on_site,
+        precision_bits=args.fixed_point_bits,
     )
     evolution = Trotterization.from_method(
         hamiltonian_terms=(kinetic, coulomb),

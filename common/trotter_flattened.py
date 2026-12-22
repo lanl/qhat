@@ -17,7 +17,7 @@ import attrs
 import numpy as np
 
 from qualtran import Bloq, BloqBuilder, CtrlSpec, QBit, Register, Side, Signature, SoquetT
-from qualtran.resource_counting import QubitCount
+from qualtran.resource_counting import get_cost_value, QubitCount
 
 if TYPE_CHECKING:
     import quimb.tensor as qtn
@@ -1078,17 +1078,26 @@ class Trotterization(Bloq):
         return controls.get_ctrl_system(self, ctrl_spec)
 
     def my_static_costs(self, cost_key: 'CostKey'):
-        """`QubitCount` without decomposing: the qubits, the controls, the k-1 AND ancillas of
-        the "ancilla" method with k >= 2 controls, and 1 for the "ancilla" rotation method.
-
-        Nothing else in the decomposition allocates qubits, so this is the peak number in use (the
-        the controlled identity phase allocates none; with "direct" it may borrow the system
-        qubits as dirty ancillas).
-        """
+        """`QubitCount` as the widest term evolution, including its reusable workspace."""
         if isinstance(cost_key, QubitCount):
-            return controls.peak_qubits(
+            if controls.uses_and_ancilla(self.ctrl_values, self.multi_control_method):
+                inner = attrs.evolve(self, ctrl_values=(1,))
+                # During the AND ladder all system qubits are bystanders; during the inner
+                # evolution the original controls and all but its target are bystanders.
+                return max(
+                    self.num_qubits + 2 * len(self.ctrl_values) - 1,
+                    get_cost_value(inner, cost_key) + 2 * len(self.ctrl_values) - 2)
+            widths = [
+                get_cost_value(self._term_evolution(term_idx, 1.0), cost_key)
+                for term_idx in set(term_idx for term_idx, _ in self.expanded_sequence)
+            ]
+            if self._identity_term is not None:
+                widths.append(get_cost_value(self._identity_evolution(), cost_key))
+            widths.append(controls.peak_qubits(
                 self.num_qubits, self.ctrl_values, self.multi_control_method,
-                controls.num_rotation_ancillas(self.ctrl_values, self.controlled_rotation_method))
+                controls.num_rotation_ancillas(
+                    self.ctrl_values, self.controlled_rotation_method)))
+            return max(widths)
         return NotImplemented
 
 

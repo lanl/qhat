@@ -35,9 +35,9 @@ indices. Target qubits are ordered by particle, then spatial axis, then internal
 first-quantized system occupy selected qubits inside a larger register.
 
 Dimensions need not be powers of two, so a binary register can contain basis states that do not
-represent physical coordinates. The currently implemented concrete terms assign zero to these
-padded states. Kinetic evolution circuits nevertheless currently require power-of-two spatial side
-lengths.
+represent physical coordinates. Operator behavior on these padded states is unspecified; physical
+states remain in the physical subspace. Small dense matrices retain zero there for convenience.
+Kinetic and arithmetic Coulomb evolution currently require power-of-two spatial side lengths.
 
 ## Available term interfaces
 
@@ -106,7 +106,9 @@ evaluation, dense matrices and Pauli decomposition for small systems, spectral b
 and combination of like terms.
 
 For power-of-two side lengths, its evolution applies a QFT to each spatial-axis register, evolves
-under the diagonal momentum-space dispersion, and applies the inverse QFT.
+under a separate diagonal Pauli expansion for each axis, and applies the inverse QFT. The number of
+dispersion coefficients therefore scales as the sum of each axis-register dimension, rather than
+the dimension of a complete particle register; internal degrees are never expanded.
 
 ### Coulomb interaction
 
@@ -118,10 +120,14 @@ V_C = \sum_{i<j} \frac{g}{|\mathbf{x}_j-\mathbf{x}_i|}.
 
 At coincident spatial sites it uses a finite `on_site` value, which defaults to `g`, the
 nearest-neighbor value. It is independent of internal degrees of freedom. It supports classical
-evaluation, dense matrices, a diagonal Pauli decomposition, controlled and uncontrolled
-evolution, spectral enclosures, equality, and combination of like terms. These representations
-are intended for small systems; a scalable reversible-arithmetic Coulomb circuit is not yet
-implemented.
+evaluation, dense matrices and a diagonal Pauli decomposition for small systems, controlled and
+uncontrolled evolution, spectral enclosures, equality, and combination of like terms.
+
+For power-of-two side lengths, evolution computes the minimum-image displacement and squared
+distance reversibly, approximates the inverse square root using fixed-point arithmetic, applies
+the value-register phase once per particle pair, and uncomputes the workspace. `precision_bits`
+sets the fixed-point output width (24 by default). No table indexed by the squared distance is
+used.
 
 ## QPE resource-estimation example
 
@@ -146,12 +152,12 @@ alongside the resource estimate.
 
 - The implemented sine, Coulomb, and discrete-Laplacian terms support sign-controlled evolution.
   The example currently selects ordinary controlled powers in QPE.
-- Kinetic evolution currently requires every spatial side length to be a power of two.
-- The present diagonal and Pauli representations can grow exponentially with the number of qubits
-  per particle. Resource construction is therefore practical only for small lattices at present.
+- Kinetic and arithmetic Coulomb evolution currently require every spatial side length to be a
+  power of two.
+- Exact dense matrices and Pauli representations grow exponentially with register width and are
+  limited to small-system analysis. Scalable Coulomb resource construction uses arithmetic
+  directly and does not build that representation.
 - No concrete three-body interaction is available.
-- Coulomb evolution currently uses an exponentially growing diagonal Pauli representation rather
-  than reversible distance and reciprocal arithmetic.
 - Particle exchange symmetry, antisymmetrization, and state preparation are not yet modeled by
   this term infrastructure.
 - Dense matrices and Pauli decompositions are analysis aids for small systems, not scalable
