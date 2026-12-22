@@ -60,7 +60,8 @@ def test_config_affects_threshold():
 
     # Test N=100
     default_result = should_use_exact_tracking(N=100, time_budget=60)
-    fast_result = should_use_exact_tracking(N=100, time_budget=60, throughput_config=very_fast_config)
+    fast_result = should_use_exact_tracking(
+        N=100, time_budget=60, throughput_config=very_fast_config)
 
     print(f"✓ N=100: default={default_result}, 10x faster={fast_result}")
     # At least for some N, faster config should give different result

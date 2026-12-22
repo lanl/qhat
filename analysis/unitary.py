@@ -1,24 +1,9 @@
 import logging
 import math
-from typing import Dict
-import cirq
-import numpy as np
 from openfermion import InteractionOperator
 
-from qualtran import (
-    Bloq,
-    BloqBuilder,
-    SoquetT,
-)
-from qualtran._infra.registers import Signature
-from qualtran.bloqs.block_encoding import LCUBlockEncoding
-from qualtran.bloqs.multiplexers.select_pauli_lcu import SelectPauliLCU
-from qualtran.bloqs.state_preparation import StatePreparationAliasSampling
-
-from pyLIQTR.BlockEncodings import VALID_ENCODINGS
 from pyLIQTR.BlockEncodings.DoubleFactorized import DoubleFactorized
 from pyLIQTR.BlockEncodings.LinearT import Fermionic_LinearT
-from pyLIQTR.BlockEncodings.PauliStringLCU import PauliStringLCU as PyLIQTRPauliStringLCU_orig
 from pyLIQTR.ProblemInstances.ChemicalHamiltonian import ChemicalHamiltonian
 
 from qhat.analysis.config_types import UnitaryConfiguration
@@ -26,105 +11,9 @@ from qhat.analysis.ordering import fresh_ordering_seed, reorder_terms
 from qhat.analysis.utils import value
 from qhat.common.controls import DEFAULT_CONTROLLED_ROTATION_METHOD, DEFAULT_MULTI_CONTROL_METHOD
 from qhat.common.hermiticity import DEFAULT_RTOL, max_relative_imaginary, require_real_scalar
+from qhat.common.pauli_string_lcu import PauliStringLCU, PyLIQTRPauliStringLCU
 
 logger = logging.getLogger(__name__)
-
-# -------------------------------------------------------------------------------------------------
-
-class PauliStringLCU(LCUBlockEncoding):
-
-    def __init__(self, hamiltonian, prepare_type=None, energy_error=None, **kwargs):
-
-        from qhat.common.terms.identity_term import IdentityTerm
-        from qhat.common.terms.single_pauli_term import SinglePauliTerm
-        for term in hamiltonian.terms():
-            if not isinstance(term, (SinglePauliTerm, IdentityTerm)):
-                raise ValueError("When using the PauliStringLCU block encoding, the Hamiltonian "
-                                 "needs to be decomposed into single Pauli string terms (or the "
-                                 f"identity).  Got a term of type {type(term)}: {term}.")
-        # TODO: The identity adds |c| to the LCU normalization (alpha); remove it as an energy
-        #       shift instead.
-        pauli_terms = [cirq.DensePauliString(pstr.to_dense(), coefficient=coeff)
-                       for term in hamiltonian.terms()
-                       for pstr, coeff in term.to_pauli_strings().items()]
-
-        ##  n_terms   :   Number of problem terms
-        ##  n_pad     :   Number of padding terms
-        ##  n_tot     :   Total number of terms
-        ##
-        n_terms  =  len(pauli_terms)
-        n_tot    =  2**(int(np.ceil(np.log2(n_terms))))
-        n_pad    =  n_tot - n_terms
-
-        weights = [np.abs(t.coefficient) for t in pauli_terms]
-        alpha = np.sum(weights)
-
-        selection_bitsize = int(np.ceil(np.log2(n_tot)))
-
-        eps = energy_error / (2 * np.sqrt(2) * alpha * n_terms)
-
-        select = SelectPauliLCU(
-                     selection_bitsize=selection_bitsize,
-                     target_bitsize=hamiltonian.num_qubits(),
-                     select_unitaries=pauli_terms,
-                 )
-
-        if prepare_type is None:
-            # The following ought to work, but doesn't -
-            # see https://github.com/quantumlib/Qualtran/issues/1045
-            #prepare = StatePreparationViaRotations(
-            #              phase_bitsize = 4,
-            #              state_coefficients = weights,
-            #          )
-            raise NotImplementedError("PauliStringLCU")
-
-        elif prepare_type=='AS':
-            prepare = StatePreparationAliasSampling.from_lcu_probs(
-                          lcu_probabilities=weights,
-                          probability_epsilon=eps,
-                      )
-
-        super().__init__(
-            alpha=alpha, epsilon=eps,
-            select=select, prepare=prepare
-        )
-
-    # Add aliases for 'select' and 'prepare' to match PyLIQTR
-    @property
-    def _select_gate(self):
-        return self.select
-
-    @property
-    def _prepare_gate(self):
-        return self.prepare
-
-    # Backport corrected LCUBlockEncoding method from v0.5.0
-    def build_composite_bloq(self, bb: 'BloqBuilder', **soqs: SoquetT) -> Dict[str, 'SoquetT']:
-        def _extract_soqs(bloq: Bloq) -> Dict[str, 'SoquetT']:
-            return {reg.name: soqs.pop(reg.name) for reg in bloq.signature.lefts()}
-
-        soqs |= bb.add_d(self.prepare, **_extract_soqs(self.prepare))
-        soqs |= bb.add_d(self.select, **_extract_soqs(self.select))
-        soqs |= bb.add_d(self.prepare.adjoint(), **_extract_soqs(self.prepare.adjoint()))
-        return soqs
-
-# -------------------------------------------------------------------------------------------------
-
-# wrapper to add bugfixes to PyLIQTR's class
-class PyLIQTRPauliStringLCU(PyLIQTRPauliStringLCU_orig):
-    # use energy_error to determine probability_eps
-    def __init__(self,ProblemInstance, prepare_type=None, energy_error=None, **kwargs):
-        alpha = ProblemInstance.get_alpha()
-        n_terms = ProblemInstance.n_terms(VALID_ENCODINGS.PauliLCU)
-        eps = energy_error / (2 * np.sqrt(2) * alpha * n_terms)
-        super().__init__(ProblemInstance, prepare_type, probability_eps=eps, **kwargs)
-
-    # correct ordering of Signature registers
-    @property
-    def signature(self):
-        return Signature(
-            [*self.control_registers, *self.selection_registers,
-             *self.junk_registers, *self.target_registers] )
 
 # -------------------------------------------------------------------------------------------------
 
@@ -212,7 +101,8 @@ def encode_double_factorization(
     # pyLIQTR's double factorization keeps only the real part of the integrals (see issue #115).
     core = hamiltonian.core_operator()
     if isinstance(core, InteractionOperator):
-        for label, tensor in (("one-body", core.one_body_tensor), ("two-body", core.two_body_tensor)):
+        for label, tensor in (("one-body", core.one_body_tensor),
+                              ("two-body", core.two_body_tensor)):
             ratio = max_relative_imaginary(tensor)
             if ratio > DEFAULT_RTOL:
                 raise NotImplementedError(
@@ -381,14 +271,14 @@ def encode_ramped_trotter(
                 ramps_per_step = 2
             elif requested_order.lower() == "fourth order":
                 # Fourth-order step count using C2-based heuristic
-                # NOTE: This is an approximation provided by Claude (not human verified) since we don't
-                #       compute the exact C4 coefficient
+                # NOTE: This is an approximation provided by Claude (not human verified) since we
+                #       don't compute the exact C4 coefficient
                 x = c2 / energy_error
                 s4 = tevol_hbar * x ** (1.0/3.0)
                 logger.warning(
-                    "Fourth-order step count (s4) uses an APPROXIMATION based on C2, not an exact C4 "
-                    "coefficient. Unlike first-order (C1) and second-order (C2), this is a heuristic "
-                    "estimate and may be less accurate."
+                    "Fourth-order step count (s4) uses an APPROXIMATION based on C2, not an exact "
+                    "C4 coefficient. Unlike first-order (C1) and second-order (C2), this is a "
+                    "heuristic estimate and may be less accurate."
                 )
                 logger.info(f"-- Fourth-order step count: s4 = {s4}")
                 method = "fourth order"
@@ -397,14 +287,16 @@ def encode_ramped_trotter(
             else:
                 raise ValueError(
                     f"Invalid trotter_order '{requested_order}' for automatic step calculation. "
-                    f"Only 'first order', 'second order', and 'fourth order' have step auto-calculation. "
-                    f"To use other methods (third, eighth order, etc.), provide trotter_steps manually."
+                    f"Only 'first order', 'second order', and 'fourth order' have step "
+                    f"auto-calculation. "
+                    f"To use other methods (third, eighth order, etc.), provide trotter_steps "
+                    f"manually."
                 )
             logger.info(f"-- User requested {method}")
         else:
             # Auto-select between first and second order based on cost
-            # -- Fourth order is excluded because the step estimate is not as reliable.  It should be
-            #    added here once we have a better calculation of C4 and therefore s4.
+            # -- Fourth order is excluded because the step estimate is not as reliable.  It should
+            #    be added here once we have a better calculation of C4 and therefore s4.
             method = "second order"
             Nsteps0 = s2
             ramps_per_step = 2
@@ -415,7 +307,8 @@ def encode_ramped_trotter(
             logger.verbose("-- auto selecting order based on unoptimized ramp count")
 
         Nsteps = max(1, math.ceil(Nsteps0))
-        logger.info(f"-- Trotter recommendation: use {method} formula with {Nsteps} steps ({Nsteps0})")
+        logger.info(
+            f"-- Trotter recommendation: use {method} formula with {Nsteps} steps ({Nsteps0})")
         logger.verbose(f"-- unoptimized ramp count = {Nsteps * ramps_per_step}")
 
     from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
@@ -492,14 +385,6 @@ def encode_as_unitary(
         return encode_pauli_lcu(config_unitary, hamiltonian)
     elif config_unitary.method.lower() in ("linear t", "linear-t", "lineart",):
         return encode_linear_t(config_unitary, hamiltonian)
-    elif config_unitary.method.lower() in ("first quantization",):
-        # TODO: This will be important for Marian's team.  Something is available in pyLIQTR, but
-        #       I've not yet looked to see how it works.
-        #       -- I'm not sure if it's correct to break first quantization out as a separate
-        #          encoding method.  I now suspect that it will probably be part of defining the
-        #          Hamiltonian, and then any Hamiltonian will be eligible for encoding to
-        #          unitaries.  But I've not confirmed this.
-        raise NotImplementedError()
     elif config_unitary.method.lower() in ("ramped trotter"):
         return encode_ramped_trotter(config_unitary, hamiltonian, tevol_hbar)
     elif config_unitary.method.lower() in ("qdrift",):

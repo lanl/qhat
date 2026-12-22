@@ -249,7 +249,8 @@ def test_energy_estimates_meet_requirements(Elo, Ehi, dE, p_fail):
 def diagonal_as_pauli_terms(diagonal):
     """I/Z Pauli strings and coefficients summing to diag(diagonal), with c_s = Tr(P_s H) / 2^n.
 
-    The first character acts on the most significant bit. Example: diag(0, -1/2) = -0.25 I + 0.25 Z.
+    The first character acts on the most significant bit. Example: diag(0, -1/2) =
+    -0.25 I + 0.25 Z.
     """
     n = int(math.log2(len(diagonal)))
     terms = []
@@ -263,8 +264,8 @@ def diagonal_as_pauli_terms(diagonal):
 def qpe_from_pauli_file(path, num_phase_qubits, time, num_trotter_steps):
     """Load a Pauli file, encode it with first-order Trotter, and build FlexibleQPE.
 
-    These are the driver's steps without its energy shift and choice of time, so the caller controls
-    the eigenphases exactly.
+    These are the driver's steps without its energy shift and choice of time, so the caller
+    controls the eigenphases exactly.
     """
     config_hamiltonian = HamiltonianConfiguration()
     config_hamiltonian.load_pauli_strings(str(path))

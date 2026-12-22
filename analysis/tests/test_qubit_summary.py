@@ -218,12 +218,14 @@ class TestDriverEndToEnd:
         config_file.write_text(
             f'general.output_directory = "{tmp_path}"\n'
             f'hamiltonian.load_pauli_strings("{data}")\n'
-            'unitary.encode_ramped_trotter(energy_error=1e-1, trotter_order="second order", trotter_steps=3)\n'
+            'unitary.encode_ramped_trotter(energy_error=1e-1, trotter_order="second order", '
+            'trotter_steps=3)\n'
             f'{algorithm_lines}\n'
             'analysis.resource_estimator = ["qualtran", "pyliqtr"]\n')
         monkeypatch.setattr(sys, 'argv', ['driver.py', str(config_file)])
         driver.run()
-        return (tmp_path / "analysis.log").read_text(), list(tmp_path.glob("*.toml"))[0].read_text()
+        return ((tmp_path / "analysis.log").read_text(),
+                list(tmp_path.glob("*.toml"))[0].read_text())
 
     def test_three_controls(self, monkeypatch, tmp_path):
         log, toml = self.run_driver(
@@ -236,7 +238,8 @@ class TestDriverEndToEnd:
         assert "control_values = [1, 0, 1]" in toml
         # Qualtran and pyLIQTR both report the peak
         assert toml.count("qubit_count") == 2
-        counts = {line.split("=")[1].strip() for line in toml.splitlines() if "qubit_count" in line}
+        counts = {line.split("=")[1].strip() for line in toml.splitlines()
+                  if "qubit_count" in line}
         assert len(counts) == 1
 
     def test_qpe_with_control_values_raises(self, monkeypatch, tmp_path):

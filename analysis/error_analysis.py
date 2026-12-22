@@ -94,8 +94,10 @@ def _compute_eigenvalue_errors(exact_op, approx_op) -> dict:
 
     num_eigenstates = len(exact_H_eigenvalues)
     logger.info(f"Computed errors for {num_eigenstates} eigenstates (sorted by energy)")
-    logger.verbose(f"  Ground state: exact={exact_H_eigenvalues[0]:.6e}, error={energy_errors[0]:.6e}, rel_err={relative_errors[0]:.6e}")
-    logger.verbose(f"  Highest state: exact={exact_H_eigenvalues[-1]:.6e}, error={energy_errors[-1]:.6e}, rel_err={relative_errors[-1]:.6e}")
+    logger.verbose(f"  Ground state: exact={exact_H_eigenvalues[0]:.6e}, "
+                   f"error={energy_errors[0]:.6e}, rel_err={relative_errors[0]:.6e}")
+    logger.verbose(f"  Highest state: exact={exact_H_eigenvalues[-1]:.6e}, "
+                   f"error={energy_errors[-1]:.6e}, rel_err={relative_errors[-1]:.6e}")
     logger.info(f"  Max absolute energy error: {np.abs(energy_errors).max():.6e}")
     logger.info(f"  Max relative energy error: {np.abs(relative_errors).max():.6e}")
 
@@ -115,7 +117,8 @@ def _compute_eigenvalue_errors(exact_op, approx_op) -> dict:
 
 # -------------------------------------------------------------------------------------------------
 
-def _compute_matrix_norm_errors(exact_unitary_matrix, approx_unitary_matrix, norms_to_compute) -> dict:
+def _compute_matrix_norm_errors(
+        exact_unitary_matrix, approx_unitary_matrix, norms_to_compute) -> dict:
     """
     Compute matrix norm errors between exact and approximate time evolution operators.
 
@@ -165,7 +168,8 @@ def _compute_matrix_norm_errors(exact_unitary_matrix, approx_unitary_matrix, nor
 
 # -------------------------------------------------------------------------------------------------
 
-def _compute_state_dependent_errors(exact_unitary_matrix, approx_unitary_matrix, state_files) -> dict:
+def _compute_state_dependent_errors(
+        exact_unitary_matrix, approx_unitary_matrix, state_files) -> dict:
     """
     Compute state-dependent errors for time evolution of specific quantum states.
 
@@ -202,7 +206,8 @@ def _compute_state_dependent_errors(exact_unitary_matrix, approx_unitary_matrix,
         absolute_error = np.linalg.norm(diff)
         relative_error = absolute_error / np.linalg.norm(exact_final)
 
-        logger.info(f"  {state_file}: ||U_exact|ψ⟩ - U_approx|ψ⟩|| = {absolute_error:.6e} (relative: {relative_error:.6e})")
+        logger.info(f"  {state_file}: ||U_exact|ψ⟩ - U_approx|ψ⟩|| = {absolute_error:.6e} "
+                    f"(relative: {relative_error:.6e})")
 
         state_errors.append({
             'input_file': state_file,
@@ -231,8 +236,9 @@ def _save_error_results(results: dict, config_general=None) -> str:
     save_dict = {}
 
     if 'eigenenergy_errors' in results:
-        save_dict['eigenenergy_absolute_errors'] = np.array(results['eigenenergy_errors']['absolute_errors'])
-        save_dict['eigenenergy_relative_errors'] = np.array(results['eigenenergy_errors']['relative_errors'])
+        eigenenergy_errors = results['eigenenergy_errors']
+        save_dict['eigenenergy_absolute_errors'] = np.array(eigenenergy_errors['absolute_errors'])
+        save_dict['eigenenergy_relative_errors'] = np.array(eigenenergy_errors['relative_errors'])
         save_dict['eigenenergy_num'] = results['eigenenergy_errors']['num_eigenstates']
 
     if 'matrix_frobenius_error' in results:

@@ -194,8 +194,9 @@ def trotter_error_estimator(pauli_terms, time_limit, batch_size=100):
                 inner_op, _ = comm_dict[key_inner]
             else:
                 inner_op, _ = compute_commutator(pauli_terms[j], pauli_terms[k])
-                comm_dict[key_inner] = (inner_op, 0 if inner_op is None else 2 * abs(list(pauli_terms[j].terms.values())[0] *
-                                                                                      list(pauli_terms[k].terms.values())[0]))
+                comm_dict[key_inner] = (inner_op, 0 if inner_op is None else 2 * abs(
+                    list(pauli_terms[j].terms.values())[0] *
+                    list(pauli_terms[k].terms.values())[0]))
             # Compute nested commutator norm: [H_i, [H_j, H_k]]
             nested_norm = compute_nested_commutator_norm(pauli_terms[i], inner_op)
             C21_sum += nested_norm
@@ -226,8 +227,9 @@ def trotter_error_estimator(pauli_terms, time_limit, batch_size=100):
                 inner_op, _ = comm_dict[key_inner]
             else:
                 inner_op, _ = compute_commutator(pauli_terms[k], pauli_terms[j])
-                comm_dict[key_inner] = (inner_op, 0 if inner_op is None else 2 * abs(list(pauli_terms[k].terms.values())[0] *
-                                                                                      list(pauli_terms[j].terms.values())[0]))
+                comm_dict[key_inner] = (inner_op, 0 if inner_op is None else 2 * abs(
+                    list(pauli_terms[k].terms.values())[0] *
+                    list(pauli_terms[j].terms.values())[0]))
             # Compute nested commutator norm: [H_k, [H_k, H_j]]
             nested_norm = compute_nested_commutator_norm(pauli_terms[k], inner_op)
             C22_sum += nested_norm

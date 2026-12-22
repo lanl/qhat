@@ -264,8 +264,8 @@ def test_greedy_coloring_does_not_depend_on_edge_insertion_order():
         assert list(nx.greedy_color(reference).items()) == list(nx.greedy_color(shuffled).items())
 
 
-# group_evolve_xyz: single Pauli strings only.  Each term has one non-identity letter; the output is
-# all X-type, then Y-type, then Z-type, each group in input order.
+# group_evolve_xyz: single Pauli strings only.  Each term has one non-identity letter; the
+# output is all X-type, then Y-type, then Z-type, each group in input order.
 
 
 def test_xyz_groups_by_letter_in_input_order():

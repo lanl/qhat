@@ -265,19 +265,22 @@ class TestResourceEstimation:
         config_te = AlgorithmConfiguration()
         config_te.method = "time evolution"
         algorithm_te = build_algorithm(config_te, unitary)
-        results_te = analyze_algorithm(analysis_config, algorithm_te, unitary_encoding="ramped trotter")
+        results_te = analyze_algorithm(
+            analysis_config, algorithm_te, unitary_encoding="ramped trotter")
         resources_te = results_te["resource_estimates"]
 
         # Controlled time evolution resources
         config_cte = AlgorithmConfiguration()
         config_cte.method = "controlled time evolution"
         algorithm_cte = build_algorithm(config_cte, unitary)
-        results_cte = analyze_algorithm(analysis_config, algorithm_cte, unitary_encoding="ramped trotter")
+        results_cte = analyze_algorithm(
+            analysis_config, algorithm_cte, unitary_encoding="ramped trotter")
         resources_cte = results_cte["resource_estimates"]
 
         # Controlled should have at least as many gates
         assert resources_cte["pyliqtr"]["T_count"] >= resources_te["pyliqtr"]["T_count"]
-        assert resources_cte["pyliqtr"]["Clifford_count"] >= resources_te["pyliqtr"]["Clifford_count"]
+        assert (resources_cte["pyliqtr"]["Clifford_count"]
+                >= resources_te["pyliqtr"]["Clifford_count"])
 
     def test_resource_counts_are_reasonable(self):
         """Resource counts should be finite and non-negative."""
@@ -290,7 +293,8 @@ class TestResourceEstimation:
         for pauli_string in ["XY", "XYZ", "XYZI"]:
             unitary = PauliStringEvolution(pauli_string, coefficient=1.0, time=1.0)
             algorithm = build_algorithm(algorithm_config, unitary)
-            results = analyze_algorithm(analysis_config, algorithm, unitary_encoding="ramped trotter")
+            results = analyze_algorithm(
+                analysis_config, algorithm, unitary_encoding="ramped trotter")
 
             t_count = results["resource_estimates"]["pyliqtr"]["T_count"]
             clifford_count = results["resource_estimates"]["pyliqtr"]["Clifford_count"]
@@ -362,7 +366,8 @@ def test_controlled_time_evolution_of_trotterization_is_own_bloq():
     from .term_helpers import pauli_terms
     from qhat.common.trotter_flattened import Trotterization
     unitary = Trotterization.from_method(
-        pauli_terms([("XZ", 0.5), ("ZI", 0.3), ("YX", 0.2)]), "fourth order", time=0.43, num_steps=3)
+        pauli_terms([("XZ", 0.5), ("ZI", 0.3), ("YX", 0.2)]), "fourth order", time=0.43,
+        num_steps=3)
     config = AlgorithmConfiguration()
     config.method = "controlled time evolution"
     algorithm = build_algorithm(config, unitary)

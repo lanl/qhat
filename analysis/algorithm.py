@@ -140,20 +140,20 @@ def build_qpe_qualtran_textbook(
     #       from O(2^m) to O(m^2) or even O(m log m) with a faster approximate iQFT).  We'll need
     #       to look into whether or not TextbookQPE already accounts for this, whether or not we're
     #       getting this improvement, and how we could ensure that we do get this improvement.
-    # https://qualtran.readthedocs.io/en/latest/bloqs/phase_estimation/text_book_qpe.html#cost-of-textbookqpe
+    # Qualtran docs, bloqs/phase_estimation/text_book_qpe.html, "Cost of TextbookQPE" section
     #       -- U^{2^i} is implemented through cirq.pow:
-    #          https://github.com/quantumlib/Qualtran/blob/main/qualtran/bloqs/phase_estimation/text_book_qpe.py#L180C23-L180C25: 
+    #          Qualtran repo, qualtran/bloqs/phase_estimation/text_book_qpe.py (main), line 180
     #       -- cirq.pow will look for U.__pow__ and use that if available; otherwise it will use
     #          some default (I didn't yet read that far):
-    #          https://github.com/quantumlib/Cirq/blob/v1.5.0/cirq-core/cirq/protocols/pow_protocol.py#L79
+    #          Cirq repo, cirq-core/cirq/protocols/pow_protocol.py (v1.5.0), line 79
     #       -- So long as we implement `unitary` so that it has a `__pow__` method, then we get the
     #          fast-forwarding improvement.
     #       -- Does pyLIQTR's implementation(s) of QPE get the same enhancement?
     #          -- It looks like pyLIQTR eventually gets down to OpenFermion, which builds on a base
-    #             class that does implement __pow__: https://github.com/quantumlib/OpenFermion/blob/master/src/openfermion/ops/operators/symbolic_operator.py#L577
+    #             class that does implement __pow__: OpenFermion repo (master),
+    #             src/openfermion/ops/operators/symbolic_operator.py, line 577
     #          -- pyLIQTR _may_ be getting the fast-forward behavior when using Trotterization and
-    #             generating the algorithm:
-    #             https://github.com/quantumlib/OpenFermion/blob/master/src/openfermion/ops/operators/symbolic_operator.py#L577
+    #             generating the algorithm: same OpenFermion file, line 577
     #          -- When using an arbitrary unitary, pyLIQTR appears to just add the unitary 2^i
     #             times, so it probably is not getting the fast-forward behavior.
     #          -- It doesn't appear that PhaseEstimation is using the _t_complexity_ protocol, so
@@ -170,7 +170,7 @@ def build_qpe_qualtran_textbook(
 
     # TODO: This uses the default QFT (QFTTextBook(self.m_bits).adjoint()), but we could make it a
     #       user-configurable setting to switch to other iQFT implementations.  See also
-    #       https://qualtran.readthedocs.io/en/latest/bloqs/phase_estimation/text_book_qpe.html#cost-of-textbookqpe
+    #       Qualtran docs, bloqs/phase_estimation/text_book_qpe.html, "Cost of TextbookQPE" section
     # TODO: This uses the "textbook" state initialization for the phase qubits.  There are other
     #       options, including KaiserWindowState and LPResourceState.  The KaiserWindowState was
     #       added after the version of Qualtran that I'm currently using (0.4.0), but later
@@ -226,6 +226,18 @@ def build_qpe_qhat_flexible(
 
 # -------------------------------------------------------------------------------------------------
 
+def qubitized_phase_qubits(config_algorithm: AlgorithmConfiguration, unitary):
+    """Phase qubits for a qubitized QPE: `algorithm.num_phase_qubits`, or else sized from
+    `algorithm.energy_error` and the unitary's `alpha`."""
+    P = config_algorithm.num_phase_qubits
+    if P is not None:
+        return P
+    dE = config_algorithm.energy_error
+    if dE is None:
+        raise ValueError(
+            "Qubitized QPE needs either algorithm.num_phase_qubits or algorithm.energy_error.")
+    return int(math.ceil(math.log2(math.pi * unitary.alpha / (2 * dE))))
+
 def build_qpe_qualtran_qubitized(
         config_algorithm: AlgorithmConfiguration,
         unitary):
@@ -233,12 +245,7 @@ def build_qpe_qualtran_qubitized(
     logger.verbose(
             "Build a QPE algorithm with Qualtran's \"QubitizationQPE\" method.")
 
-    P = config_algorithm.num_phase_qubits
-    if P is None:
-        dE = config_algorithm.energy_error
-        alpha = unitary.alpha
-        P = int(math.ceil(math.log2(math.pi * alpha / (2 * dE))))
-
+    P = qubitized_phase_qubits(config_algorithm, unitary)
     return PatchedQubitizationQPE(QubitizationWalkOperator(unitary._select_gate,
                                                        unitary._prepare_gate),
                               P)
@@ -252,14 +259,10 @@ def build_qpe_pyliqtr_qubitized(
     logger.verbose(
             "Build a QPE algorithm with pyLIQTR's \"QubitizedPhaseEstimation\" method.")
 
-    P = config_algorithm.num_phase_qubits
-    if P is None:
-        dE = config_algorithm.energy_error
-        alpha = unitary.alpha
-        P = int(math.ceil(math.log2(math.pi * alpha / (2 * dE))))
+    P = qubitized_phase_qubits(config_algorithm, unitary)
 
-    # TODO: The name and signature suggest that this may _only_ be valid for block-encoded
-    #       unitaries.  Is that true?
+    # pyLIQTR's QubitizedPhaseEstimation takes a pyLIQTR block encoding: it reads that object's
+    # alpha, PI and _encoding_type, so it does not accept an arbitrary unitary.
     return QubitizedPhaseEstimation(block_encoding=unitary, prec=P)
 
 # -------------------------------------------------------------------------------------------------
@@ -329,7 +332,8 @@ def check_controlled_power_method(config_algorithm: AlgorithmConfiguration, unit
         if not hasattr(unitary, "sign_controlled"):
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" needs the flattened "
-                f"Trotterization, not {type(unitary).__name__}. Use unitary.encode_ramped_trotter.")
+                f"Trotterization, not {type(unitary).__name__}. "
+                "Use unitary.encode_ramped_trotter.")
         if getattr(unitary, "controlled_rotation_method", None) == "ancilla":
             raise ValueError(
                 "algorithm.controlled_power_method = \"sign\" controls no rotation, so it "
@@ -348,7 +352,8 @@ def check_algorithm_settings(config_algorithm: AlgorithmConfiguration, unitary=N
     own, so the terms' phases on the control aren't merged and it costs more than "textbook".
     """
     check_controlled_power_method(config_algorithm, unitary)
-    if (config_algorithm.method.lower() == "qpe: qualtran textbook"
+    algorithm_method = config_algorithm.method.lower()
+    if (algorithm_method == "qpe: qualtran textbook"
             and getattr(unitary, "controlled_rotation_method", None) == "ancilla"):
         raise ValueError(
             "unitary.controlled_rotation_method = \"ancilla\" doesn't work with \"QPE: qualtran "
@@ -358,17 +363,19 @@ def check_algorithm_settings(config_algorithm: AlgorithmConfiguration, unitary=N
     if config_algorithm.control_values is None:
         return
     values = control_values(config_algorithm)    # validates the entries
-    if config_algorithm.method.lower() != "controlled time evolution":
+    if algorithm_method != "controlled time evolution":
         raise ValueError(
             f"algorithm.control_values is only used by \"controlled time evolution\", not "
             f"\"{config_algorithm.method}\".")
     if len(values) == 0:
         raise ValueError(
-            "algorithm.control_values is empty; use the \"time evolution\" method for no controls.")
+            "algorithm.control_values is empty; use the \"time evolution\" method for no "
+            "controls.")
     if len(values) > 1 and unitary is not None and not hasattr(unitary, "multi_control_method"):
         raise ValueError(
-            f"algorithm.control_values asks for {len(values)} controls, which {type(unitary).__name__} "
-            "doesn't support. Use the flattened Trotterization (unitary.encode_ramped_trotter).")
+            f"algorithm.control_values asks for {len(values)} controls, which "
+            f"{type(unitary).__name__} doesn't support. Use the flattened Trotterization "
+            "(unitary.encode_ramped_trotter).")
 
 # -------------------------------------------------------------------------------------------------
 
@@ -424,11 +431,12 @@ def build_algorithm(
     logger.info("Beginning to construct quantum algorithm.")
 
     check_algorithm_settings(config_algorithm, unitary)
+    method = config_algorithm.method.lower()
 
     # Every controlled algorithm but "controlled time evolution" controls the unitary on one qubit
     if is_controlled_algorithm(config_algorithm):
         log_multi_control_method(unitary, len(control_values(config_algorithm)))
-        if config_algorithm.method.lower() == "qpe: qhat flexible":
+        if method == "qpe: qhat flexible":
             log_controlled_power_method(controlled_power_method(config_algorithm))
         if uses_sign_controlled_powers(config_algorithm):
             logger.info("-- controlled-rotation method: not used (sign-controlled powers control "
@@ -436,18 +444,18 @@ def build_algorithm(
         else:
             log_controlled_rotation_method(unitary)
 
-    if config_algorithm.method.lower() in ("qpe: qualtran textbook",):
+    if method == "qpe: qualtran textbook":
         return build_qpe_qualtran_textbook(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("qpe: qhat flexible",):
+    elif method == "qpe: qhat flexible":
         return build_qpe_qhat_flexible(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("qpe: qualtran qubitization",):
+    elif method == "qpe: qualtran qubitization":
         # TODO: This may be more specialized (for LCU only?), but I'm not yet sure of the details.
         return build_qpe_qualtran_qubitized(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("qpe: pyliqtr qubitized",):
+    elif method == "qpe: pyliqtr qubitized":
         return build_qpe_pyliqtr_qubitized(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("time evolution",):
+    elif method == "time evolution":
         return build_time_evolution(config_algorithm, unitary)
-    elif config_algorithm.method.lower() in ("controlled time evolution",):
+    elif method == "controlled time evolution":
         return build_controlled_time_evolution(config_algorithm, unitary)
     else:
         raise ValueError(f"Invalid algorithm method \"{config_algorithm.method}\".")
@@ -497,3 +505,43 @@ def qpe_energy_window(config_algorithm: AlgorithmConfiguration, Elo, Ehi, margin
     lo, hi = middle - width / 2, middle + width / 2
     logger.verbose(f"-- P0 = {P0} bits of {dE} each, window = [{lo}, {hi})")
     return (lo, hi)
+
+def compute_trotter_parameters(config_hamiltonian, config_unitary, config_algorithm,
+                               physical_hamiltonian):
+    """Evolution time t/hbar and QPE energy window for ramped Trotterization, or (None, None).
+
+    The window is the spectrum bounds widened by the error margin (see `qpe_energy_window`), and
+    t = 2 pi / (hi - lo) maps one full phase turn onto it.  A user timestep overrides t.  For
+    example, bounds [-1, 1] with margin 0.1 and no energy_error give the window [-1.1, 1.1) and
+    t = 2 pi / 2.2.
+    """
+    if config_unitary.method != "ramped trotter":
+        return None, None
+
+    # first-pass computation of energy bounds
+    Elo1, Ehi1 = physical_hamiltonian.compute_initial_energy_bounds(config_hamiltonian)
+
+    margin = qpe_energy_margin(config_unitary, config_algorithm)
+    Elo, Ehi = qpe_energy_window(config_algorithm, Elo1, Ehi1, margin)
+    tevol_hbar = 2 * math.pi / (Ehi - Elo)
+    energy_window = (Elo, Ehi)
+    logger.verbose(f"-- QPE energy window = [{Elo}, {Ehi}), midpoint = {(Elo + Ehi) / 2}")
+    logger.verbose(f"-- energy window margin = {margin} on each side")
+    logger.verbose(f"-- recommended evolution time = {tevol_hbar} * hbar")
+
+    # check for user-defined timestep
+    if config_unitary.timestep is not None:
+        tevol_hbar = config_unitary.timestep
+        logger.verbose(f"-- user timestep override = {tevol_hbar} * hbar")
+
+    tevol_hbar = require_real_scalar("evolution time t/hbar", tevol_hbar)
+    if tevol_hbar <= 0:
+        raise ValueError(f"Evolution time t/hbar must be positive, got {tevol_hbar}.")
+    logger.verbose(f"-- evolution time used = {tevol_hbar} * hbar")
+    if tevol_hbar * (Ehi - Elo) > 2 * math.pi * (1 + 1e-12):
+        logger.warning(
+            f"Evolution time t/hbar = {tevol_hbar} maps the energy window [{Elo}, {Ehi}) onto "
+            f"more than one phase turn: energies more than pi/t = {math.pi / tevol_hbar} from "
+            f"its midpoint alias.")
+
+    return tevol_hbar, energy_window

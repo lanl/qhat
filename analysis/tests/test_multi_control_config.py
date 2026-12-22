@@ -67,7 +67,8 @@ class TestLogging:
     def test_ignored_with_one_control(self, caplog, method):
         with caplog.at_level(logging.INFO, logger="qhat.analysis.algorithm"):
             log_multi_control_method(self.trotter(multi_control_method=method), 1)
-        assert f'not used (1 control per unitary; "{method}" is ignored), 0 ancillas' in caplog.text
+        expected = f'not used (1 control per unitary; "{method}" is ignored), 0 ancillas'
+        assert expected in caplog.text
 
     @pytest.mark.parametrize("method, ancillas", [("ancilla", 2), ("direct", 0)])
     def test_method_and_ancillas_with_three_controls(self, caplog, method, ancillas):

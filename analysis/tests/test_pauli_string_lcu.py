@@ -12,7 +12,7 @@ from qhat.analysis.config_types import (
     GeneralConfigurationUser,
 )
 from qhat.analysis.hamiltonian import Hamiltonian
-from qhat.analysis.unitary import PauliStringLCU, PyLIQTRPauliStringLCU
+from qhat.common.pauli_string_lcu import PauliStringLCU, PyLIQTRPauliStringLCU
 
 
 def test_pauli_string_lcu1():

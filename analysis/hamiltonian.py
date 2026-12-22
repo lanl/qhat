@@ -8,7 +8,6 @@ from typing import Any
 
 from openfermion import (
     InteractionOperator,
-    QubitOperator,
     bravyi_kitaev,
     jordan_wigner,
 )
@@ -33,21 +32,6 @@ from qhat.common.terms.identity_term import IdentityTerm
 from qhat.common.terms.single_pauli_term import pauli_term
 
 logger = logging.getLogger(__name__)
-
-# -------------------------------------------------------------------------------------------------
-
-def boson_to_qubit_operator(bosonic_operator, Nmax):
-    qubit_op = QubitOperator()
-    qubits_per_mode = int(np.ceil(np.log2(Nmax + 1)))
-
-fermionic_mapping = {
-    "JW" : jordan_wigner,
-    "BK" : bravyi_kitaev,
-}
-bosonic_mapping = {
-    "binary" : BosonicBinaryEncoding,
-    #"unary"  : BosonicUnaryEncoding,
-}
 
 # -------------------------------------------------------------------------------------------------
 
@@ -125,6 +109,16 @@ def _combine_like_terms(terms, num_qubits):
 
 # -------------------------------------------------------------------------------------------------
 
+FERMIONIC_MAPPINGS = {
+    "JW": jordan_wigner,
+    "BK": bravyi_kitaev,
+}
+
+BOSONIC_MAPPINGS = {
+    "binary": BosonicBinaryEncoding,
+    #"unary": BosonicUnaryEncoding,
+}
+
 class Hamiltonian:
     """
     The Hamiltonian operator
@@ -137,6 +131,7 @@ class Hamiltonian:
     (such as `compute_spectrum_bounds`) additionally need every individual term to be Hermitian and
     raise ValueError otherwise.
     """
+
     def __init__(self, terms, num_qubits, core_operator=None):
         """
         Construct a Hamiltonian from a collection of terms and a number of qubits (optionally also
@@ -150,27 +145,30 @@ class Hamiltonian:
         self._terms = _combine_like_terms(terms, num_qubits)
         self._num_qubits = num_qubits
         self._core_operator = core_operator
+
     def num_qubits(self):
         """
         The number of qubits that this Hamiltonian operates on.
         """
         return self._num_qubits
+
     def terms(self):
         """
         Returns the terms in the Hamiltonian as a tuple, in order.
         """
         return self._terms
+
     def core_operator(self):
         """
         Returns the core operator, which may be needed by downstream algorithms (such as block
         encodings from pyLIQTR).
         """
-        # TODO: Do we really need to store the core_operator, or can it be constructed on demand?
         if self._core_operator is None:
             raise ValueError(
                 "This Hamiltonian was not generated with a core operator, so requesting the core "
                 "operator is an invalid operation.")
         return self._core_operator
+
     def to_pauli_strings(self):
         # TODO: This is a temporary bridge method to be removed once Pauli-based analyses
         #       (eigenvalue bounds, nested-commutator bounds, etc) are updated to use the term
@@ -188,6 +186,7 @@ class Hamiltonian:
             for pstr, coeff in term_dict.items():
                 pauli_strings[pstr] = pauli_strings.get(pstr, 0) + coeff
         return pauli_strings
+
     def to_dense_matrix(self):
         """
         The sum of the terms as a dense 2^n x 2^n complex matrix, n = `num_qubits()`.
@@ -245,7 +244,8 @@ class Hamiltonian:
         logger.verbose(f"-- number of terms after combining like terms = {len(terms)}")
         logger.verbose(f"-- identity coefficient = {identity_coefficient}")
         # The norm interval always contains this one, so it is only logged.
-        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, {identity_coefficient + K}]")
+        logger.verbose(f"-- norm bounds = [{identity_coefficient - K}, "
+                       f"{identity_coefficient + K}]")
         lo = identity_coefficient + M - W
         hi = identity_coefficient + M + W
         logger.verbose(f"-- midpoint/half-width bounds = [{lo}, {hi}]")
@@ -263,34 +263,43 @@ class Hamiltonian:
         Ehi1 = min(Ehi0, EhiU)
         logger.verbose(f"-- limited bounds = [{Elo1}, {Ehi1})")
         if config_hamiltonian.exact_energy_lower_bound:
-            assert config_hamiltonian.lower_bound is not None
+            if config_hamiltonian.lower_bound is None:
+                raise ValueError("exact_energy_lower_bound needs lower_bound to be set.")
             Elo1 = config_hamiltonian.lower_bound
         if config_hamiltonian.exact_energy_upper_bound:
-            assert config_hamiltonian.upper_bound is not None
+            if config_hamiltonian.upper_bound is None:
+                raise ValueError("exact_energy_upper_bound needs upper_bound to be set.")
             Ehi1 = config_hamiltonian.upper_bound
         Elo1 = require_real_scalar("lower energy bound", Elo1)
         Ehi1 = require_real_scalar("upper energy bound", Ehi1)
         logger.verbose(f"-- initial bounds = [{Elo1}, {Ehi1})")
         return (Elo1, Ehi1)
+
     @classmethod
     def from_pauli_strings(cls, pauli_strings, num_qubits):
+        """
+        Construct a Hamiltonian from (Pauli string, coefficient) pairs, given as a dict or an
+        iterable of pairs.
+        """
         if isinstance(pauli_strings, dict):
             return cls.from_pauli_strings(pauli_strings.items(), num_qubits)
         # from here we assume that pauli_strings is a collection of (pauli string, coefficient)
         return cls([pauli_term(ps, c, num_qubits) for ps, c in pauli_strings], num_qubits)
+
     @classmethod
     def from_fermionic_second_quantization(cls, constant, one_body, two_body, fermion_mapping):
         """
         Construct a Hamiltonian from fermionic second-quantization tensors in the OpenFermion
-        convention.  `fermion_mapping` is a name in `fermionic_mapping` or a callable that maps an
+        convention.  `fermion_mapping` is a name in `FERMIONIC_MAPPINGS` or a callable that maps an
         InteractionOperator to a QubitOperator.
         """
         constant, _ = _validate_fermionic_tensors(constant, one_body, two_body)
         if isinstance(fermion_mapping, str):
-            fermion_mapping = fermionic_mapping[fermion_mapping]
+            fermion_mapping = FERMIONIC_MAPPINGS[fermion_mapping]
         operator = InteractionOperator(constant, one_body, two_body)
         terms = _pauli_terms_from_qubit_operator(fermion_mapping(operator), operator.n_qubits)
         return cls(terms, operator.n_qubits, core_operator=operator)
+
     @classmethod
     def from_fermion_boson_second_quantization(
             cls, constant, one_body, two_body, boson_number_coefficient, interaction,
@@ -298,8 +307,8 @@ class Hamiltonian:
         """
         Construct a Hamiltonian from mixed fermion-boson second-quantization tensors.  The
         fermionic tensors are in the OpenFermion convention, and `interaction` has shape
-        (Nf, Nf, Nb).  `fermion_mapping` is a name in `fermionic_mapping` or a callable;
-        `boson_mapping` is a name in `bosonic_mapping` (which uses `max_bosons_per_state`) or an
+        (Nf, Nf, Nb).  `fermion_mapping` is a name in `FERMIONIC_MAPPINGS` or a callable;
+        `boson_mapping` is a name in `BOSONIC_MAPPINGS` (which uses `max_bosons_per_state`) or an
         encoding object.
         """
         constant, num_orbitals = _validate_fermionic_tensors(constant, one_body, two_body)
@@ -315,11 +324,11 @@ class Hamiltonian:
             check_hermitian_one_body(
                 f"fermion-boson interaction tensor [:,:,{n}]", interaction[:, :, n])
         if isinstance(fermion_mapping, str):
-            fermion_mapping = fermionic_mapping[fermion_mapping]
+            fermion_mapping = FERMIONIC_MAPPINGS[fermion_mapping]
         if isinstance(boson_mapping, str):
             if max_bosons_per_state is None:
                 raise ValueError("Maximum bosons per state is required for a bosonic mapping.")
-            boson_mapping = bosonic_mapping[boson_mapping](max_bosons_per_state)
+            boson_mapping = BOSONIC_MAPPINGS[boson_mapping](max_bosons_per_state)
         operator = MixedFermionBosonOperator(
             constant, one_body, two_body, boson_number_coefficient, interaction)
         operator.set_fermionic_encoding(fermion_mapping)
@@ -329,6 +338,28 @@ class Hamiltonian:
         return cls(terms, operator.num_qubits(), core_operator=operator)
 
 # -------------------------------------------------------------------------------------------------
+
+_no_argument = object()
+
+def _get_any_of(data: Mapping[str, np.ndarray], keys: list[str], as_scalar: bool = False,
+                default: Any = _no_argument) -> Any:
+    """Return data[k] for any k in keys for which that value is defined.
+    Raise KeyError on failure unless a default value is provided.  If
+    as_scalar is True, extract a scalar from a 0-D array."""
+
+    # Try each key in turn.
+    for k in keys:
+        try:
+            v = data[k]
+            return v[()] if as_scalar else v
+        except KeyError:
+            pass
+
+    # No keys were found.  Return None if the value is optional, otherwise
+    # a KeyError.
+    if default is not _no_argument:
+        return default
+    raise KeyError(f"failed to find any of the keys {keys}")
 
 def _convert_to_openfermion(f1in, f2in, integral_convention):
     if integral_convention == "openfermion":
@@ -348,14 +379,16 @@ def _convert_to_openfermion(f1in, f2in, integral_convention):
 
 # -------------------------------------------------------------------------------------------------
 
-def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral_convention="openfermion"):
+def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb,
+                                   integral_convention="openfermion"):
     f1, f2 = _convert_to_openfermion(f1, f2, integral_convention)
     fermion_mapping = config_hamiltonian.fermion_to_qubit_transform
     if bs is None and fb is None:
         # pure-fermion case
         H = Hamiltonian.from_fermionic_second_quantization(f0, f1, f2, fermion_mapping)
         logger.info(f"Fermionic second-quantization Hamiltonian uses {H.num_qubits()} qubits.")
-        logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+        logger.info(f"Mapped fermionic operators to qubit operators using "
+                    f"{fermion_mapping} method.")
         return H
     else:
         # mixed fermion-boson case (currently no pure-boson case)
@@ -371,8 +404,10 @@ def _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integ
         H = Hamiltonian.from_fermion_boson_second_quantization(
                 f0, f1, f2, bs, fb, fermion_mapping, boson_mapping, max_bosons)
         logger.info(
-            f"Mixed fermionic-bosonic second-quantization Hamiltonian uses {H.num_qubits()} qubits.")
-        logger.info(f"Mapped fermionic operators to qubit operators using {fermion_mapping} method.")
+            f"Mixed fermionic-bosonic second-quantization Hamiltonian uses "
+            f"{H.num_qubits()} qubits.")
+        logger.info(f"Mapped fermionic operators to qubit operators using "
+                    f"{fermion_mapping} method.")
         logger.info(f"Mapped bosonic operators to qubit operators using {boson_mapping} method "
                     f"with {max_bosons} maximum bosons per state.")
         return H
@@ -384,39 +419,16 @@ def load_hdf5(config_hamiltonian: HamiltonianConfiguration):
     integral = config_hamiltonian.integral_convention
     logger.info(f"Loading second-quantization Hamiltonian from HDF5 file \"{filename}\".")
     logger.info(f"Using integral_convention field '{integral}'")
-    data = h5py.File(filename)
-    f0 = 0      # Currently don't support constant terms in HDF5
-    dset1 = _get_any_of(data, ["one_body_integrals", "1e"])
-    dset2 = _get_any_of(data, ["two_body_integrals", "2e"])
-    # convert HDF5 datasets to numpy arrays
-    f1 = np.array(dset1, dtype='float64')
-    f2 = np.array(dset2, dtype='float64')
-    bs = None   # Currently don't support bosons in HDF5
-    fb = None   # Currently don't support bosons in HDF5
-    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
-
-# -------------------------------------------------------------------------------------------------
-
-_no_argument = object()
-
-def _get_any_of(data: Mapping[str, np.ndarray], keys: list[str], as_scalar: bool = False, default: Any = _no_argument) -> Any:
-    """Return data[k] for any k in keys for which that value is defined.
-    Raise KeyError on failure unless a default value is provided.  If
-    as_scalar is True, extract a scalar from a 0-D array."""
-
-    # Try each key in turn.
-    for k in keys:
-        try:
-            v = data[k]
-            return v[()] if as_scalar else v
-        except KeyError:
-            pass
-
-    # No keys were found.  Return None if the value is optional, otherwise
-    # a KeyError.
-    if default is not _no_argument:
-        return default
-    raise KeyError(f"failed to find any of the keys {keys}")
+    with h5py.File(filename) as data:
+        f0 = 0      # Currently don't support constant terms in HDF5
+        dset1 = _get_any_of(data, ["one_body_integrals", "1e"])
+        dset2 = _get_any_of(data, ["two_body_integrals", "2e"])
+        # convert HDF5 datasets to numpy arrays
+        f1 = np.array(dset1, dtype='float64')
+        f2 = np.array(dset2, dtype='float64')
+        bs = None   # Currently don't support bosons in HDF5
+        fb = None   # Currently don't support bosons in HDF5
+        return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
 
 # -------------------------------------------------------------------------------------------------
 
@@ -425,20 +437,20 @@ def load_numpy(config_hamiltonian: HamiltonianConfiguration):
     integral = config_hamiltonian.integral_convention
     logger.info(f"Loading second-quantization Hamiltonian from file \"{filename}\".")
     logger.info(f"Using integral_convention field '{integral}'")
-    data = np.load(filename)
-    f0 = _get_any_of(data, ["constant", "ecore"], as_scalar=True, default=0.0)
-    f1 = _get_any_of(data, ["one_body", "h1e"])
-    f2 = _get_any_of(data, ["two_body", "eri"])
-    bs = _get_any_of(data, ["bosonic_scalar"], default=None)
-    fb = _get_any_of(data, ["fb_interaction"], default=None)
-    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
+    with np.load(filename) as data:
+        f0 = _get_any_of(data, ["constant", "ecore"], as_scalar=True, default=0.0)
+        f1 = _get_any_of(data, ["one_body", "h1e"])
+        f2 = _get_any_of(data, ["two_body", "eri"])
+        bs = _get_any_of(data, ["bosonic_scalar"], default=None)
+        fb = _get_any_of(data, ["fb_interaction"], default=None)
+        return _construct_second_quantization(config_hamiltonian, f0, f1, f2, bs, fb, integral)
 
 # -------------------------------------------------------------------------------------------------
 
 def load_fci(config_hamiltonian: HamiltonianConfiguration):
     filename = config_hamiltonian.filename
     logger.info(f"Loading second-quantization Hamiltonian from file \"{filename}\".")
-    logger.info(f"Ignoring integral_convention field and using chemist_spatial.")
+    logger.info("Ignoring integral_convention field and using chemist_spatial.")
     data = tools.fcidump.read(filename)
 
     n = data['NORB']
@@ -459,7 +471,8 @@ def load_fci(config_hamiltonian: HamiltonianConfiguration):
         raise ValueError(f"Incorrect f2 shape {f2.shape}. "
                          f"f2 shape should be ({n}, {n}, {n}, {n}).")
 
-    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, None, None, "chemist_spatial")
+    return _construct_second_quantization(config_hamiltonian, f0, f1, f2, None, None,
+                                          "chemist_spatial")
 
 # -------------------------------------------------------------------------------------------------
 
@@ -559,6 +572,89 @@ def load_hamlib_hdf5(config_hamiltonian: HamiltonianConfiguration):
 
 # -------------------------------------------------------------------------------------------------
 
+def _read_pauli_text(filename):
+    """
+    Read a text Pauli file into a {Pauli string: coefficient} dict and the number of qubits.
+    Lines are dense ("0.5 XZ") or sparse ("(0.5) [X0 Z1]").
+    """
+    fmt = None
+    numq = 0
+    pauli_dict = dict()
+    with open(filename, 'r') as file:
+        for line in file:
+            line = line.strip()
+            if not line or line[0] == "#":
+                continue
+            idx = line.find(' ')
+            coef_str = line[:idx].strip()
+            pauli = line[idx+1:].strip()
+            if pauli[0] == '[':
+                if fmt is not None and fmt != "sparse":
+                    raise ValueError("Inconsistent Pauli string file format.")
+                fmt = "sparse"
+                coefficient = complex(coef_str[1:-1])
+                if pauli[-1] == '+':
+                    pauli = pauli[:pauli.rfind(']')+1]
+                pauli = pauli[1:-1]
+                pauli_tokens = pauli.split()
+                sparse_pauli = tuple()
+                for token in pauli_tokens:
+                    op = token[0]
+                    idx = int(token[1:])
+                    numq = max(numq, idx+1)
+                    sparse_pauli = (*sparse_pauli, (idx, op))
+                pauli_dict[sparse_pauli] = coefficient
+            else:
+                if fmt is not None and fmt != "dense":
+                    raise ValueError("Inconsistent Pauli string file format.")
+                fmt = "dense"
+                coefficient = complex(coef_str)
+                if numq != 0 and len(pauli) != numq:
+                    raise ValueError("Inconsistent dense Pauli string length.")
+                numq = len(pauli)
+                pauli_dict[pauli] = coefficient
+    pauli_dict = real_pauli_file_coefficients(pauli_dict)
+    return pauli_dict, numq
+
+# -------------------------------------------------------------------------------------------------
+
+def _read_pauli_json(filename):
+    """
+    Read a JSON Pauli file into a {Pauli string: coefficient} dict and the number of qubits.
+    """
+    with open(filename, 'r') as file:
+        data = json.load(file)
+
+    # Validate structure
+    if "n_qubits" not in data:
+        raise ValueError("JSON Pauli file must contain 'n_qubits' field.")
+    if "terms" not in data:
+        raise ValueError("JSON Pauli file must contain 'terms' field.")
+
+    numq = data["n_qubits"]
+    pauli_dict = dict()
+
+    for term in data["terms"]:
+        if "ops" not in term or "coeff" not in term:
+            raise ValueError("Each term must have 'ops' and 'coeff' fields.")
+
+        # Convert ops list to sparse tuple format
+        # ops is list of [index, operator] pairs
+        sparse_pauli = tuple((idx, op) for idx, op in term["ops"])
+        coefficient = term["coeff"]
+
+        # Convert to complex for validation
+        if not isinstance(coefficient, (int, float, complex)):
+            raise ValueError(f"Coefficient must be numeric, got {type(coefficient)}.")
+        coefficient = complex(coefficient)
+
+        pauli_dict[sparse_pauli] = coefficient
+
+    pauli_dict = real_pauli_file_coefficients(pauli_dict)
+    return pauli_dict, numq
+
+# -------------------------------------------------------------------------------------------------
+
 def load_pauli(config_hamiltonian: HamiltonianConfiguration):
     filename = config_hamiltonian.filename
     logger.info(f"Loading Pauli string Hamiltonian from file \"{filename}\".")
@@ -568,93 +664,18 @@ def load_pauli(config_hamiltonian: HamiltonianConfiguration):
     if extension in ["h5", "hdf5"]:
         return load_hamlib_hdf5(config_hamiltonian)
     elif extension in ["txt", "dat"]:
-        fmt = None
-        numq = 0
-        pauli_dict = dict()
-        with open(filename, 'r') as file:
-            for line in file:
-                line = line.strip()
-                if not line or line[0] == "#":
-                    continue
-                idx = line.find(' ')
-                coef_str = line[:idx].strip()
-                pauli = line[idx+1:].strip()
-                if pauli[0] == '[':
-                    if fmt is not None and fmt != "sparse":
-                        raise ValueError("Inconsistent Pauli string file format.")
-                    fmt = "sparse"
-                    coefficient = complex(coef_str[1:-1])
-                    if pauli[-1] == '+':
-                        pauli = pauli[:pauli.rfind(']')+1]
-                    pauli = pauli[1:-1]
-                    pauli_tokens = pauli.split()
-                    sparse_pauli = tuple()
-                    for token in pauli_tokens:
-                        op = token[0]
-                        idx = int(token[1:])
-                        numq = max(numq, idx+1)
-                        sparse_pauli = (*sparse_pauli, (idx, op))
-                    pauli_dict[sparse_pauli] = coefficient
-                else:
-                    if fmt is not None and fmt != "dense":
-                        raise ValueError("Inconsistent Pauli string file format.")
-                    fmt = "dense"
-                    coefficient = complex(coef_str)
-                    if numq != 0 and len(pauli) != numq:
-                        raise ValueError("Inconsistent dense Pauli string length.")
-                    numq = len(pauli)
-                    pauli_dict[pauli] = coefficient
-        pauli_dict = real_pauli_file_coefficients(pauli_dict)
-        return Hamiltonian.from_pauli_strings(pauli_dict, numq)
+        pauli_dict, numq = _read_pauli_text(filename)
     elif extension == "json":
-        with open(filename, 'r') as file:
-            data = json.load(file)
-
-        # Validate structure
-        if "n_qubits" not in data:
-            raise ValueError("JSON Pauli file must contain 'n_qubits' field.")
-        if "terms" not in data:
-            raise ValueError("JSON Pauli file must contain 'terms' field.")
-
-        numq = data["n_qubits"]
-        pauli_dict = dict()
-
-        for term in data["terms"]:
-            if "ops" not in term or "coeff" not in term:
-                raise ValueError("Each term must have 'ops' and 'coeff' fields.")
-
-            # Convert ops list to sparse tuple format
-            # ops is list of [index, operator] pairs
-            sparse_pauli = tuple((idx, op) for idx, op in term["ops"])
-            coefficient = term["coeff"]
-
-            # Convert to complex for validation
-            if isinstance(coefficient, (int, float)):
-                coefficient = complex(coefficient)
-            elif isinstance(coefficient, complex):
-                pass
-            else:
-                raise ValueError(f"Coefficient must be numeric, got {type(coefficient)}.")
-
-            pauli_dict[sparse_pauli] = coefficient
-
-        pauli_dict = real_pauli_file_coefficients(pauli_dict)
-
-        return Hamiltonian.from_pauli_strings(pauli_dict, numq)
+        pauli_dict, numq = _read_pauli_json(filename)
     else:
         raise ValueError(
             f"Invalid file extension for loading a Pauli string file: \"{extension}\".")
 
+    return Hamiltonian.from_pauli_strings(pauli_dict, numq)
+
 # -------------------------------------------------------------------------------------------------
 
-# TODO: Scott and I have both spent time chasing down the types of different things for a variety
-#       of reasons.  If we can get this code to the point where it always returns the same type
-#       regardless of the options passed in, then we should annotate the return type.  If it turns
-#       out multiple different Python types can be returned from this function because of reliance
-#       on duck typing, then any annotation would at best be a comment listing the different types,
-#       and that may or may not be as useful.
-#           `-> tuple[???,???]`
-def get_physical_hamiltonian(config_hamiltonian: HamiltonianConfiguration):
+def get_physical_hamiltonian(config_hamiltonian: HamiltonianConfiguration) -> Hamiltonian:
 
     logger.info("Beginning `get_physical_hamiltonian()` function.")
 

@@ -75,7 +75,8 @@ def load_configuration() -> tuple[State, str]:
 
     # Prepare log messages with configuration file contents and any parameters passed
     # These will be logged after logging is configured
-    config_file_message = f"Contents of configuration file \"{args.configuration_file}\":\n{config_script}"
+    config_file_message = (f"Contents of configuration file \"{args.configuration_file}\":\n"
+                           f"{config_script}")
 
     params_message = None
     if config_params:

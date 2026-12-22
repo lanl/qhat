@@ -193,7 +193,8 @@ class UnitaryConfiguration(ConfigurationBase):
             if self.controlled_rotation_method not in CONTROLLED_ROTATION_METHODS:
                 raise ValueError(
                     f"controlled_rotation_method must be one of "
-                    f"{list(CONTROLLED_ROTATION_METHODS)}, got '{self.controlled_rotation_method}'")
+                    f"{list(CONTROLLED_ROTATION_METHODS)}, "
+                    f"got '{self.controlled_rotation_method}'")
     def encode_pauli_lcu(self, **kwargs):
         self._only_once()
         self.method = "pauli lcu"
