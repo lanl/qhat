@@ -36,6 +36,33 @@ def create_config(energy_error, explicit_order=None):
     return config
 
 
+@pytest.mark.parametrize(("spec", "name"), [
+    (1, "first order"), ("LiE", "first order"), (2, "second order"),
+    ("StRaNg", "second order"), ("leapfrog", "second order"),
+    (4, "suzuki 4th order"), ("suzuki 5", "suzuki 4th order"),
+])
+def test_formula_alias_selects_same_circuit(simple_hamiltonian, spec, name):
+    def build(formula):
+        config = create_config(energy_error=0.001, explicit_order=formula)
+        config.error_coeff_mode = "exact"
+        return encode_ramped_trotter(config, simple_hamiltonian, tevol_hbar=1.0)
+
+    actual, expected = build(spec), build(name)
+    assert actual.coefficients == expected.coefficients
+    assert actual.num_steps == expected.num_steps
+
+
+@pytest.mark.parametrize("spec", [6, "bm4", "opt4", [0.3, 0.7]])
+def test_manual_steps_accept_named_or_custom_formula(simple_hamiltonian, spec):
+    from qhat.common.trotter_flattened import get_trotterization_coefficients
+
+    config = create_config(energy_error=0.001, explicit_order=spec)
+    config.trotter_steps = 3
+    circuit = encode_ramped_trotter(config, simple_hamiltonian, tevol_hbar=1.0)
+    assert circuit.num_steps == 3
+    assert circuit.coefficients == get_trotterization_coefficients(spec)
+
+
 def test_large_error_tolerance_prefers_first_order(simple_hamiltonian):
     """Test that large error tolerance auto-selects first-order."""
     config = create_config(energy_error=1e-2)

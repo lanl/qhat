@@ -58,17 +58,65 @@ def suzuki_fiveterm_recursion(n):
     return tuple(Sn(n))
 
 
+def canonical_trotter_formula(method):
+    """Return one stable name per named formula (including integer order aliases).
+
+    For example, 2 and "Strang" both give "second order". Distinct fourth-order
+    formulas have distinct names. Preserve None for automatic selection and
+    materialize an explicit coefficient iterable as a tuple in its given order.
+    """
+    if method is None:
+        return None
+    if isinstance(method, str):
+        key = " ".join(method.lower().split())
+    elif isinstance(method, numbers.Integral):
+        key = int(method)
+    else:
+        return tuple(method)
+
+    # The first name in each row is the one used by the coefficient and step selectors.
+    for names in (
+        ("first order", 1, "lie"),
+        ("second order", 2, "strang", "verlet", "leapfrog"),
+        ("third order", 3, "ruth 1983"),
+        ("symmetrized ruth 1983",),
+        ("suzuki 4th order", 4, "fourth order", "suzuki5", "suzuki 5", "suzuki 1990", "suzuki 1990 5-term"),
+        ("bm4", "blanes and moan 2002 fourth order", "blanes moan 4"),
+        ("opt4", "ostmeyer 2023 fourth order", "optimised fourth order"),
+        ("sixth order", 6, "bm6", "blanes and moan 2002 sixth order", "blanes moan 6"),
+        ("eighth order", 8, "morales", "morales 2022", "morales 2025"),
+    ):
+        if key in names:
+            return names[0]
+
+    if isinstance(key, str):
+        prefix, _, suffix = key.rpartition(" ")
+        if prefix in ("suzuki recursion", "suzuki 5-term recursion", "suzuki 1990 5-term recursion"):
+            try:
+                order = int(suffix)
+            except ValueError:
+                raise ValueError(f"Expected an integer Suzuki recursion order in {method!r}.") from None
+            if order < 2 or order % 2:
+                raise ValueError("Suzuki recursion requires an even order of at least 2.")
+            if order == 2:
+                return "second order"
+            if order == 4:
+                return "suzuki 4th order"
+            return f"suzuki recursion {order}"
+    raise ValueError(f'Unknown Trotter method "{method}".')
+
+
 def get_trotterization_coefficients(method):
     """Get coefficients for a named Trotterization method.
 
     Args:
         method: Either a string/int naming a method, or a sequence of coefficients.
             Supported names:
-            - 1, "first order": First-order (1 cycle)
-            - 2, "second order", "verlet", "leapfrog": Second-order Verlet/Leapfrog (1 cycle)
+            - 1, "first order", "lie": First-order (1 cycle)
+            - 2, "second order", "strang", "verlet", "leapfrog": Second-order Verlet/Leapfrog (1 cycle)
             - 3, "third order", "ruth 1983": Third-order Ruth (1983) (5 cycles)
             - "symmetrized ruth 1983": Fourth-order symmetrized Ruth (10 cycles)
-            - 4, "fourth order", "suzuki5", "suzuki 5", "suzuki 1990", "suzuki 1990 5-term":
+            - "suzuki 4th order", 4, "fourth order", "suzuki5", "suzuki 5", "suzuki 1990", "suzuki 1990 5-term":
               Fourth-order Suzuki (1990) 5-term - DEFAULT (5 cycles)
             - "bm4", "blanes and moan 2002 fourth order", "blanes moan 4":
               Fourth-order Blanes & Moan (2002) - recommended by Ostmeyer (6 cycles)
@@ -90,32 +138,29 @@ def get_trotterization_coefficients(method):
         >>> coeffs
         (0.5, 0.5)
     """
-    if isinstance(method, str) or isinstance(method, int):
-        m = method
-        if isinstance(method, str):
-            m = method.lower()
-
-        if m in (1, "first order"):
+    m = canonical_trotter_formula(method)
+    if isinstance(m, str):
+        if m == "first order":
             # First-order method (1 cycle)
             return (1.0,)
-        elif m in (2, "second order", "verlet", "leapfrog"):
+        elif m == "second order":
             # Second-order Verlet/Leapfrog method (1 cycle)
             return (0.5, 0.5)
-        elif m in (3, "third order", "ruth 1983"):
+        elif m == "third order":
             # Third-order Ruth (1983) (5 cycles)
             return (7./24., 3./8., 3./8., -25./24., 1.0)
         elif m == "symmetrized ruth 1983":
             # Symmetrized version of Ruth (1983) that raises it to fourth order (10 cycles)
             # Less efficient than Suzuki 1990 5-term
             return (7./48., 3./16., 3./16., -25./48., 0.5, 0.5, -25./48., 3./16., 3./16., 7./48.)
-        elif m in (4, "fourth order", "suzuki5", "suzuki 5", "suzuki 1990", "suzuki 1990 5-term"):
+        elif m == "suzuki 4th order":
             # Fourth-order Suzuki (1990) 5-term recursion (5 cycles) - DEFAULT
             # Apply the recursion relation from Suzuki (1990) to the standard second-order method
             # to get a fourth-order method; also discussed in Hatano and Suzuki (2005) and
             # Ostmeyer (2023). Ostmeyer 2023 recommends Suzuki 5-term recursion for
             # low-precision Hamiltonians with more than two terms in the Hamiltonian.
             return suzuki_fiveterm_recursion(4)
-        elif m in ("bm4", "blanes and moan 2002 fourth order", "blanes moan 4"):
+        elif m == "bm4":
             # Fourth-order Blanes & Moan (2002) from equation 46 of Ostmeyer (2023) (6 cycles)
             # Ostmeyer 2023 recommends this as a reasonable default and notes it is optimal when
             # there are exactly two terms in the Hamiltonian. Has favorable error accumulation.
@@ -144,7 +189,7 @@ def get_trotterization_coefficients(method):
             d6 = b1 - c6  # b6 = b1 by symmetry
 
             return (c1, d1, c2, d2, c3, d3, c4, d4, c5, d5, c6, d6)
-        elif m in ("opt4", "ostmeyer 2023 fourth order", "optimised fourth order"):
+        elif m == "opt4":
             # Fourth-order Ostmeyer (2023) from equation 40 (5 cycles)
             # This is the theoretically most efficient q = 5 cycles fourth-order scheme.
             # However, empirically it has unfavorable error accumulation over time and is
@@ -171,7 +216,7 @@ def get_trotterization_coefficients(method):
             d5 = b1 - c5  # b5 = b1 by symmetry
 
             return (c1, d1, c2, d2, c3, d3, c4, d4, c5, d5)
-        elif m in (6, "sixth order", "bm6", "blanes and moan 2002 sixth order", "blanes moan 6"):
+        elif m == "sixth order":
             # Sixth-order Blanes & Moan (2002) from equation 53 of Ostmeyer (2023) (10 cycles)
             # Ostmeyer 2023 recommends this for high precision (relative error < 10^(-4)).
             # Most efficient known order n = 6 scheme.
@@ -214,7 +259,7 @@ def get_trotterization_coefficients(method):
 
             return (c1, d1, c2, d2, c3, d3, c4, d4, c5, d5,
                     c6, d6, c7, d7, c8, d8, c9, d9, c10, d10)
-        elif m in (8, "eighth order", "morales", "morales 2022", "morales 2025"):
+        elif m == "eighth order":
             # Eighth-order Morales et al. (2022) from Ostmeyer (2023) (17 cycles)
             # Recommended by Ostmeyer (2023); paper modified and updated on arXiv as Morales et al. (2025)
             b1 =  0.12783360986284110837857554950443
@@ -243,15 +288,13 @@ def get_trotterization_coefficients(method):
                     b3/2, b3/2,
                     b2/2, b2/2,
                     b1/2, b1/2)
-        elif m[:m.rstrip().rfind(' ')] in ("suzuki recursion", "suzuki 5-term recursion",
-                                           "suzuki 1990 5-term recursion"):
-            order = int(m[m.rstrip().rfind(' '):].rstrip())
-            return suzuki_fiveterm_recursion(order)
-        else:
-            raise ValueError(f"Unknown Trotter method \"{method}\".")
-    else:
-        # If it's not a string naming a method, we assume it's a sequence of coefficients
-        return tuple(method)
+        elif m.startswith("suzuki recursion "):
+            return suzuki_fiveterm_recursion(int(m.removeprefix("suzuki recursion ")))
+        raise ValueError(f'No ramp coefficients for canonical formula "{m}".')
+    if m is None:
+        raise ValueError("Choose a Trotter formula before requesting its coefficients.")
+    return m
+
 
 
 @attrs.frozen

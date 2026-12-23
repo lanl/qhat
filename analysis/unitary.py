@@ -277,8 +277,10 @@ def encode_ramped_trotter(
     user_provided_steps = (hasattr(config_unitary, 'trotter_steps') and
                           config_unitary.trotter_steps is not None)
 
-    # Get the requested Trotter order/method
-    requested_order = config_unitary.trotter_order
+    from qhat.common.trotter_flattened import (
+        build_ramped_trotterized_unitary, canonical_trotter_formula,
+    )
+    requested_order = canonical_trotter_formula(config_unitary.trotter_order)
 
     if user_provided_steps:
         # User provided step count manually - allow any method from the implementation
@@ -291,7 +293,7 @@ def encode_ramped_trotter(
             )
 
         # When steps are provided, we use the requested method directly
-        method = requested_order.lower()
+        method = requested_order
         logger.info(f"-- Using user-specified Trotter method: {method}")
 
     else:
@@ -370,16 +372,15 @@ def encode_ramped_trotter(
         r2 = 2
 
         if requested_order is not None:
-            # User explicitly requested a specific order for auto-calculation
-            if requested_order.lower() == "first order":
-                method = "first order"
+            # Step estimates apply to specific formulas, which can share an order.
+            method = requested_order
+            if method == "first order":
                 Nsteps0 = s1
                 ramps_per_step = 1
-            elif requested_order.lower() == "second order":
-                method = "second order"
+            elif method == "second order":
                 Nsteps0 = s2
                 ramps_per_step = 2
-            elif requested_order.lower() == "fourth order":
+            elif method == "suzuki 4th order":
                 # Fourth-order step count using C2-based heuristic
                 # NOTE: This is an approximation provided by Claude (not human verified) since we don't
                 #       compute the exact C4 coefficient
@@ -391,13 +392,12 @@ def encode_ramped_trotter(
                     "estimate and may be less accurate."
                 )
                 logger.info(f"-- Fourth-order step count: s4 = {s4}")
-                method = "fourth order"
                 Nsteps0 = s4
                 ramps_per_step = 10
             else:
                 raise ValueError(
                     f"Invalid trotter_order '{requested_order}' for automatic step calculation. "
-                    f"Only 'first order', 'second order', and 'fourth order' have step auto-calculation. "
+                    f"Only 'first order', 'second order', and 'suzuki 4th order' have step auto-calculation. "
                     f"To use other methods (third, eighth order, etc.), provide trotter_steps manually."
                 )
             logger.info(f"-- User requested {method}")
@@ -418,7 +418,6 @@ def encode_ramped_trotter(
         logger.info(f"-- Trotter recommendation: use {method} formula with {Nsteps} steps ({Nsteps0})")
         logger.verbose(f"-- unoptimized ramp count = {Nsteps * ramps_per_step}")
 
-    from qhat.common.trotter_flattened import build_ramped_trotterized_unitary
     tensor_contraction_method = getattr(config_unitary, 'tensor_contraction_method', None)
     multi_control_method = getattr(config_unitary, 'multi_control_method', None)
     controlled_rotation_method = getattr(config_unitary, 'controlled_rotation_method', None)
