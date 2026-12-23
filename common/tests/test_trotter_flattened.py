@@ -20,6 +20,7 @@ from .term_helpers import FakeNonHermitianTerm, pauli_terms as _terms
 from qhat.common.trotter_flattened import (
     Trotterization,
     build_ramped_trotterized_unitary,
+    canonical_trotter_formula,
     get_trotterization_coefficients,
 )
 
@@ -733,6 +734,25 @@ class TestProperties:
 
 class TestHelperFunctions:
     """Test helper functions for coefficient generation."""
+
+    @pytest.mark.parametrize(("spec", "expected"), [
+        (np.int64(2), "second order"), ("SUZUKI 5", "suzuki 4th order"),
+        (4, "suzuki 4th order"), ("fourth order", "suzuki 4th order"),
+        ("blanes moan 4", "bm4"), ("optimised fourth order", "opt4"),
+        ("symmetrized ruth 1983", "symmetrized ruth 1983"),
+        ("suzuki recursion 2", "second order"), ("suzuki recursion 4", "suzuki 4th order"),
+        (6, "sixth order"), ("suzuki 1990 5-term recursion 6", "suzuki recursion 6"),
+        (8, "eighth order"), ("suzuki 5-term recursion 8", "suzuki recursion 8"),
+        ([0.25, 0.75], (0.25, 0.75)), (None, None),
+    ])
+    def test_canonical_formula(self, spec, expected):
+        assert canonical_trotter_formula(spec) == expected
+        assert canonical_trotter_formula(expected) == expected
+
+    @pytest.mark.parametrize("spec", [7, "suzuki recursion 3", "suzuki recursion two"])
+    def test_invalid_order(self, spec):
+        with pytest.raises(ValueError):
+            canonical_trotter_formula(spec)
 
     def test_get_coefficients_first_order_int(self):
         """Test getting first-order coefficients by int."""

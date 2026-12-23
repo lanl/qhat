@@ -269,12 +269,15 @@ supports
     setting `ordering_seed` to the logged value.  The chosen seed is not written to the TOML file,
     which records only the settings the user set.  Because the automatic step count depends on the
     term order, different seeds can give different Trotter step counts.
-  - `trotter_order`: (Optional) Explicitly specify which Trotter order to use:
+  - `trotter_order` accepts the same case-insensitive names and integer orders as the circuit
+    builder. For example, `2`, `"Strang"` and `"leapfrog"` all select `"second order"`.
+    Automatic step counts are available for the following choices and their aliases.
+    With explicit `trotter_steps`, any supported named formula or list of ramp coefficients works.
     - `None` (default): Automatically select between first-order and second-order based on
       cost-effectiveness
     - `"first order"`: Force use of first-order Trotter
     - `"second order"`: Force use of second-order Trotter
-    - `"fourth order"`: Force use of fourth-order Trotter using five-term Suzuki recursion (step
+    - `"suzuki 4th order"` (aliases include `4`, `"fourth order"` and `"suzuki5"`): Use five-term Suzuki recursion (step
       count is estimates from second-order method, hence being excluded from automatic selection).
 - Double-Factorization: The function **`unitary.encode_double_factorization()`** uses a
   double-factorized block-encoding of the Hamiltonian.  This model is preliminary: it has not been
